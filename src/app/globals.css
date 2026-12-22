@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-geist-mono);
+}
+
+@theme {
+  --color-ink: #14211f;
+  --color-muted: #5b6b67;
+  --color-line: #e2e7e4;
+  --color-canvas: #f5f7f5;
+  --color-brand: #0f6b5c;
+  --color-brand-deep: #0a5044;
+  --color-brand-soft: #e3f2ed;
+  --color-wa: #00806a;
+  --color-wa-out: #d9fdd3;
+  --color-wa-in: #ffffff;
+  --color-wa-wall: #efe8df;
+  --color-wa-bar: #f0f2f1;
+  --color-wa-tick: #2f8fd8;
+
+  --animate-pop: pop 180ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  --animate-dot: dot 1.1s ease-in-out infinite;
+  --animate-flash: flash 1.8s ease-out both;
+
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+  }
+  @keyframes dot {
+    0%,
+    60%,
+    100% {
+      transform: none;
+      opacity: 0.45;
+    }
+    30% {
+      transform: translateY(-3px);
+      opacity: 1;
+    }
+  }
+  @keyframes flash {
+    from {
+      background-color: #c9f0e2;
+    }
+  }
+}
+
+body {
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  color: var(--color-ink);
+  background: var(--color-canvas);
+}
+
+/* Line-art wallpaper of clinic objects (tooth, pill, cross, drop, heart). Drawn for this demo. */
+.wa-wall {
+  background-color: var(--color-wa-wall);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' fill='none' stroke='%23b9a88f' stroke-opacity='.34' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 24c4-4 9-2 12 0 3-2 8-4 12 0 5 5 1 12 0 17-1 6-2 11-5 11s-3-9-7-9-4 9-7 9-4-5-5-11c-1-5-5-12 0-17z'/%3E%3Cpath d='M108 20h10v10h10v10h-10v10h-10V40H98V30h10z'/%3E%3Crect x='18' y='100' width='44' height='18' rx='9' transform='rotate(-28 40 109)'/%3E%3Cpath d='m36 101 8 16'/%3E%3Cpath d='M112 86c7 9 11 15 11 21a11 11 0 0 1-22 0c0-6 4-12 11-21z'/%3E%3Cpath d='M66 160c-10-7-14-11-14-17 0-8 10-10 14-3 4-7 14-5 14 3 0 6-4 10-14 17z'/%3E%3Cpath d='M126 146h10l4-9 6 18 4-9h10'/%3E%3Ccircle cx='76' cy='70' r='6'/%3E%3Cpath d='M156 66v12M150 72h12'/%3E%3C/svg%3E");
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

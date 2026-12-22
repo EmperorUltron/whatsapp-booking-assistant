@@ -1,0 +1,469 @@
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import type { PoolClient } from "pg";
+import { query, withTransaction } from "@/lib/core/db";
+import { AppError } from "@/lib/core/errors";
+import { jakartaToday } from "./dates";
+import { ensureSlots } from "./seed";
+import { aiLocked, TRANSITIONS, type ConversationEvent } from "./state-machine";
+import type {
+  Article,
+  BookingsPayload,
+  BookingView,
+  ChatMessage,
+  ConversationStatus,
+  Lead,
+  QuickReply,
+  Resource,
+  Service,
+  Snapshot,
+  SystemEvent,
+  TurnGuard,
+  TurnView,
+  ToolEventView,
+  Urgency,
+} from "./schema";
+
+/**
+ * Every function that touches visitor data takes guestSessionId and filters
+ * on it in SQL. The id comes only from resolveSession(), never from a request
+ * body or from the model.
+ */
+
+const SESSION_TTL_HOURS = 24;
+
+const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export async function createSession(): Promise<{ guestSessionId: string; token: string }> {
+  const token = randomBytes(32).toString("base64url");
+  const today = jakartaToday();
+  const guestSessionId = await withTransaction(async (c) => {
+    // Demo data hygiene: expired sandboxes go away with everything they own.
+    await c.query(`DELETE FROM wa_sessions WHERE last_seen_at < now() - make_interval(hours => $1)`, [SESSION_TTL_HOURS]);
+    const s = await c.query<{ id: string }>(`INSERT INTO wa_sessions (token_hash) VALUES ($1) RETURNING id`, [hashToken(token)]);
+    const id = s.rows[0]!.id;
+    await c.query(`INSERT INTO wa_conversations (guest_session_id) VALUES ($1)`, [id]);
+    await ensureSlots(c, id, today);
+    return id;
+  });
+  return { guestSessionId, token };
+}
+
+/** Cookie token → session id, or null when unknown or expired. Only the hash is stored. */
+export async function resolveSession(token: string | undefined): Promise<string | null> {
+  if (!token || token.length > 100) return null;
+  const rows = await query<{ id: string }>(
+    `SELECT id FROM wa_sessions WHERE token_hash = $1 AND last_seen_at > now() - make_interval(hours => $2)`,
+    [hashToken(token), SESSION_TTL_HOURS],
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** Called when the page (re)opens: extends the session and tops up slots for a new day. */
+export async function refreshSession(guestSessionId: string): Promise<void> {
+  await withTransaction(async (c) => {
+    await c.query(`UPDATE wa_sessions SET last_seen_at = now() WHERE id = $1`, [guestSessionId]);
+    await ensureSlots(c, guestSessionId, jakartaToday());
+  });
+}
+
+export async function deleteSession(guestSessionId: string): Promise<void> {
+  await query(`DELETE FROM wa_sessions WHERE id = $1`, [guestSessionId]);
+}
+
+// --- shared, read-only catalog -------------------------------------------------
+
+interface ServiceRow {
+  id: string;
+  resource: Resource;
+  name_id: string;
+  name_en: string;
+  price_idr: number;
+  duration_min: number;
+  note_id: string;
+  note_en: string;
+  aliases: string[];
+}
+
+const toService = (r: ServiceRow): Service => ({
+  id: r.id,
+  resource: r.resource,
+  nameId: r.name_id,
+  nameEn: r.name_en,
+  priceIdr: r.price_idr,
+  durationMin: r.duration_min,
+  noteId: r.note_id,
+  noteEn: r.note_en,
+  aliases: r.aliases,
+});
+
+export async function listServices(): Promise<Service[]> {
+  const rows = await query<ServiceRow>(
+    `SELECT id, resource, name_id, name_en, price_idr, duration_min, note_id, note_en, aliases FROM wa_services ORDER BY sort`,
+  );
+  if (rows.length === 0) throw new AppError("db_unavailable", "Demo data is not seeded. Run: npm run seed:wa");
+  return rows.map(toService);
+}
+
+export async function listArticles(): Promise<Article[]> {
+  const rows = await query<{ id: string; title_id: string; title_en: string; body_id: string; body_en: string }>(
+    `SELECT id, title_id, title_en, body_id, body_en FROM wa_articles ORDER BY sort`,
+  );
+  return rows.map((r) => ({ id: r.id, titleId: r.title_id, titleEn: r.title_en, bodyId: r.body_id, bodyEn: r.body_en }));
+}
+
+// --- conversation ----------------------------------------------------------------
+
+interface ConversationRow {
+  id: string;
+  status: ConversationStatus;
+  handoff_reason: string | null;
+  lead_name: string | null;
+  lead_interest: string | null;
+  lead_urgency: Urgency | null;
+  lead_preferred_time: string | null;
+  lead_score: number;
+  rev: string;
+  created_at: Date;
+}
+
+const CONVERSATION_COLUMNS = `id, status, handoff_reason, lead_name, lead_interest, lead_urgency, lead_preferred_time, lead_score, rev, created_at`;
+
+/** Row lock: serializes takeover, AI replies, tool writes and bookings of one conversation. */
+async function lockConversation(c: PoolClient, guestSessionId: string): Promise<ConversationRow> {
+  const r = await c.query<ConversationRow>(
+    `SELECT ${CONVERSATION_COLUMNS} FROM wa_conversations WHERE guest_session_id = $1 FOR UPDATE`,
+    [guestSessionId],
+  );
+  if (!r.rows[0]) throw new AppError("session_required", "Session expired. Please reload the page.");
+  return r.rows[0];
+}
+
+const bumpRev = (c: PoolClient, guestSessionId: string) =>
+  c.query(`UPDATE wa_conversations SET rev = rev + 1, updated_at = now() WHERE guest_session_id = $1`, [guestSessionId]);
+
+async function insertMessage(
+  c: PoolClient,
+  conversationId: string,
+  guestSessionId: string,
+  m: { role: ChatMessage["role"]; body: string; event?: SystemEvent; buttons?: QuickReply[] },
+): Promise<number> {
+  const r = await c.query<{ id: string }>(
+    `INSERT INTO wa_messages (conversation_id, guest_session_id, role, body, event, buttons)
+     VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING id`,
+    [conversationId, guestSessionId, m.role, m.body, m.event ?? null, JSON.stringify(m.buttons ?? [])],
+  );
+  return Number(r.rows[0]!.id);
+}
+
+async function applyTransition(
+  c: PoolClient,
+  conv: ConversationRow,
+  guestSessionId: string,
+  event: ConversationEvent,
+  handoffReason?: string,
+): Promise<ConversationStatus | null> {
+  const t = TRANSITIONS[event];
+  const r = await c.query(
+    `UPDATE wa_conversations
+        SET status = $2, handoff_reason = COALESCE($4, handoff_reason), rev = rev + 1, updated_at = now()
+      WHERE guest_session_id = $1 AND status = ANY($3::text[])`,
+    [guestSessionId, t.to, t.from, handoffReason ?? null],
+  );
+  if (r.rowCount !== 1) return null;
+  await insertMessage(c, conv.id, guestSessionId, { role: "system", body: "", event: t.event });
+  return t.to;
+}
+
+/** Admin buttons and the AI handoff tool both go through here. Null = not allowed from the current state. */
+export async function transitionConversation(
+  guestSessionId: string,
+  event: ConversationEvent,
+  handoffReason?: string,
+): Promise<ConversationStatus | null> {
+  return withTransaction(async (c) => {
+    const conv = await lockConversation(c, guestSessionId);
+    return applyTransition(c, conv, guestSessionId, event, handoffReason);
+  });
+}
+
+/** Stores the customer message and returns the status that decides whether the AI may run. */
+export async function recordCustomerMessage(guestSessionId: string, text: string): Promise<{ conversationId: string; status: ConversationStatus }> {
+  return withTransaction(async (c) => {
+    const conv = await lockConversation(c, guestSessionId);
+    let status = conv.status;
+    if (status === "resolved") status = (await applyTransition(c, conv, guestSessionId, "customer_reopen")) ?? status;
+    await insertMessage(c, conv.id, guestSessionId, { role: "customer", body: text });
+    await bumpRev(c, guestSessionId);
+    return { conversationId: conv.id, status };
+  });
+}
+
+/**
+ * Posts an AI reply unless a human took over while the model was thinking.
+ * The check and the insert share one row lock, so a late reply cannot slip in.
+ */
+export async function insertAiReply(guestSessionId: string, body: string, buttons: QuickReply[]): Promise<boolean> {
+  return withTransaction(async (c) => {
+    const conv = await lockConversation(c, guestSessionId);
+    if (aiLocked(conv.status)) return false;
+    await insertMessage(c, conv.id, guestSessionId, { role: "ai", body, buttons });
+    await bumpRev(c, guestSessionId);
+    return true;
+  });
+}
+
+/** Admin replies are accepted only after an explicit takeover. */
+export async function insertAdminReply(guestSessionId: string, body: string): Promise<boolean> {
+  return withTransaction(async (c) => {
+    const conv = await lockConversation(c, guestSessionId);
+    if (conv.status !== "human_active") return false;
+    await insertMessage(c, conv.id, guestSessionId, { role: "admin", body });
+    await bumpRev(c, guestSessionId);
+    return true;
+  });
+}
+
+export async function recentHistory(guestSessionId: string, limit: number): Promise<{ role: ChatMessage["role"]; body: string }[]> {
+  const rows = await query<{ role: ChatMessage["role"]; body: string }>(
+    `SELECT role, body FROM (
+       SELECT id, role, body FROM wa_messages
+        WHERE guest_session_id = $1 AND role <> 'system' ORDER BY id DESC LIMIT $2
+     ) t ORDER BY id`,
+    [guestSessionId, limit],
+  );
+  return rows;
+}
+
+/** Customer messages since the last booking, oldest first. Used by the rule-based agent for follow-ups. */
+export async function openCustomerMessages(guestSessionId: string): Promise<string[]> {
+  const rows = await query<{ body: string }>(
+    `SELECT body FROM wa_messages
+      WHERE guest_session_id = $1 AND role = 'customer'
+        AND created_at > COALESCE((SELECT max(created_at) FROM wa_bookings WHERE guest_session_id = $1), '-infinity')
+      ORDER BY id DESC LIMIT 6`,
+    [guestSessionId],
+  );
+  return rows.map((r) => r.body).reverse();
+}
+
+const toLead = (r: ConversationRow): Lead => ({
+  name: r.lead_name,
+  interest: r.lead_interest,
+  urgency: r.lead_urgency,
+  preferredTime: r.lead_preferred_time,
+  score: r.lead_score,
+});
+
+export async function getLead(guestSessionId: string): Promise<Lead> {
+  const [r] = await query<ConversationRow>(`SELECT ${CONVERSATION_COLUMNS} FROM wa_conversations WHERE guest_session_id = $1`, [guestSessionId]);
+  if (!r) throw new AppError("session_required", "Session expired. Please reload the page.");
+  return toLead(r);
+}
+
+/** Merges: null or missing fields keep the stored value. */
+export async function updateLead(
+  guestSessionId: string,
+  p: { name?: string | null; interest?: string | null; urgency?: Urgency | null; preferredTime?: string | null; score: number },
+): Promise<Lead | null> {
+  return withTransaction(async (c) => {
+    const conv = await lockConversation(c, guestSessionId);
+    if (aiLocked(conv.status)) return null;
+    const r = await c.query<ConversationRow>(
+      `UPDATE wa_conversations SET
+         lead_name = COALESCE($2, lead_name), lead_interest = COALESCE($3, lead_interest),
+         lead_urgency = COALESCE($4, lead_urgency), lead_preferred_time = COALESCE($5, lead_preferred_time),
+         lead_score = $6, rev = rev + 1, updated_at = now()
+       WHERE guest_session_id = $1 RETURNING ${CONVERSATION_COLUMNS}`,
+      [guestSessionId, p.name ?? null, p.interest ?? null, p.urgency ?? null, p.preferredTime ?? null, p.score],
+    );
+    return toLead(r.rows[0]!);
+  });
+}
+
+// --- slots and bookings --------------------------------------------------------
+
+export async function slotsFor(guestSessionId: string, resource: Resource, date: string): Promise<{ time: string; available: boolean }[]> {
+  return query<{ time: string; available: boolean }>(
+    `SELECT slot_time AS time, status = 'available' AS available FROM wa_slots
+      WHERE guest_session_id = $1 AND resource = $2 AND slot_date = $3::date AND slot_date > $4::date
+      ORDER BY slot_time`,
+    [guestSessionId, resource, date, jakartaToday()],
+  );
+}
+
+export type BookingResult =
+  | { ok: true; bookingCode: string; service: Service; date: string; time: string; customerName: string; repeated: boolean }
+  | { ok: false; reason: "slot_taken" | "slot_not_found" | "unknown_service" | "human_takeover" };
+
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const BOOKING_CODE_PATTERN = /\bKSP-[A-Z0-9]{6}\b/g;
+const newBookingCode = () => `KSP-${Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("")}`;
+
+/**
+ * Atomic booking. The conditional UPDATE is the availability check: only one
+ * transaction can flip a slot from available to booked, and UNIQUE
+ * (guest_session_id, slot_id) backs it up. The price is read from the
+ * catalog here; callers cannot pass one.
+ */
+export async function createBooking(
+  guestSessionId: string,
+  p: { serviceId: string; date: string; time: string; customerName: string },
+): Promise<BookingResult> {
+  return withTransaction(async (c) => {
+    const s = await c.query<ServiceRow>(
+      `SELECT id, resource, name_id, name_en, price_idr, duration_min, note_id, note_en, aliases FROM wa_services WHERE id = $1`,
+      [p.serviceId],
+    );
+    if (!s.rows[0]) return { ok: false, reason: "unknown_service" };
+    const service = toService(s.rows[0]);
+
+    const conv = await lockConversation(c, guestSessionId);
+    if (aiLocked(conv.status)) return { ok: false, reason: "human_takeover" };
+
+    const slotKey = [guestSessionId, service.resource, p.date, p.time];
+    const taken = await c.query<{ id: string }>(
+      `UPDATE wa_slots SET status = 'booked'
+        WHERE guest_session_id = $1 AND resource = $2 AND slot_date = $3::date AND slot_time = $4
+          AND status = 'available' AND slot_date > $5::date
+        RETURNING id`,
+      [...slotKey, jakartaToday()],
+    );
+
+    if (!taken.rows[0]) {
+      // Same person repeating the same booking (a retry or an LLM fallback): return the existing code.
+      const own = await c.query<{ booking_code: string }>(
+        `SELECT b.booking_code FROM wa_bookings b JOIN wa_slots s ON s.id = b.slot_id AND s.guest_session_id = b.guest_session_id
+          WHERE b.guest_session_id = $1 AND s.resource = $2 AND s.slot_date = $3::date AND s.slot_time = $4
+            AND b.service_id = $5 AND lower(b.customer_name) = lower($6)`,
+        [...slotKey, service.id, p.customerName],
+      );
+      if (own.rows[0]) {
+        return { ok: true, bookingCode: own.rows[0].booking_code, service, date: p.date, time: p.time, customerName: p.customerName, repeated: true };
+      }
+      const exists = await c.query(
+        `SELECT 1 FROM wa_slots WHERE guest_session_id = $1 AND resource = $2 AND slot_date = $3::date AND slot_time = $4 AND slot_date > $5::date`,
+        [...slotKey, jakartaToday()],
+      );
+      return { ok: false, reason: exists.rowCount ? "slot_taken" : "slot_not_found" };
+    }
+
+    const b = await c.query<{ booking_code: string }>(
+      `INSERT INTO wa_bookings (guest_session_id, slot_id, service_id, customer_name, price_idr, booking_code)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING booking_code`,
+      [guestSessionId, taken.rows[0].id, service.id, p.customerName, service.priceIdr, newBookingCode()],
+    );
+    await bumpRev(c, guestSessionId);
+    return { ok: true, bookingCode: b.rows[0]!.booking_code, service, date: p.date, time: p.time, customerName: p.customerName, repeated: false };
+  });
+}
+
+export async function getBookings(guestSessionId: string): Promise<BookingsPayload> {
+  const [bookings, slots] = await Promise.all([
+    query<{
+      booking_code: string; customer_name: string; service_id: string; name_id: string; name_en: string;
+      price_idr: number; slot_date: string; slot_time: string; status: "confirmed"; created_at: Date;
+    }>(
+      `SELECT b.booking_code, b.customer_name, b.service_id, v.name_id, v.name_en, b.price_idr,
+              s.slot_date::text AS slot_date, s.slot_time, b.status, b.created_at
+         FROM wa_bookings b
+         JOIN wa_slots s ON s.id = b.slot_id AND s.guest_session_id = b.guest_session_id
+         JOIN wa_services v ON v.id = b.service_id
+        WHERE b.guest_session_id = $1 ORDER BY b.created_at DESC`,
+      [guestSessionId],
+    ),
+    query<{ resource: Resource; date: string; time: string; available: boolean }>(
+      `SELECT resource, slot_date::text AS date, slot_time AS time, status = 'available' AS available
+         FROM wa_slots WHERE guest_session_id = $1 AND slot_date > $2::date ORDER BY slot_date, slot_time, resource`,
+      [guestSessionId, jakartaToday()],
+    ),
+  ]);
+  return {
+    bookings: bookings.map(
+      (b): BookingView => ({
+        code: b.booking_code,
+        customerName: b.customer_name,
+        serviceId: b.service_id,
+        serviceNameId: b.name_id,
+        serviceNameEn: b.name_en,
+        priceIdr: b.price_idr,
+        date: b.slot_date,
+        time: b.slot_time,
+        status: b.status,
+        createdAt: b.created_at.toISOString(),
+      }),
+    ),
+    slots,
+  };
+}
+
+// --- trace and polling -----------------------------------------------------------
+
+export interface TurnRecord {
+  id: string;
+  mode: TurnView["mode"];
+  provider?: string;
+  model?: string;
+  fallbackReason?: string;
+  latencyMs: number;
+  llmInvoked: boolean;
+  guard: TurnGuard;
+  tokensIn?: number;
+  tokensOut?: number;
+  tools: ToolEventView[];
+}
+
+export async function recordTurn(guestSessionId: string, t: TurnRecord): Promise<void> {
+  await withTransaction(async (c) => {
+    await c.query(
+      `INSERT INTO wa_turns (id, guest_session_id, mode, provider, model, fallback_reason, latency_ms, llm_invoked, guard, tokens_in, tokens_out, tools)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)`,
+      [t.id, guestSessionId, t.mode, t.provider ?? null, t.model ?? null, t.fallbackReason ?? null, t.latencyMs, t.llmInvoked, t.guard, t.tokensIn ?? 0, t.tokensOut ?? 0, JSON.stringify(t.tools)],
+    );
+    await bumpRev(c, guestSessionId);
+  });
+}
+
+/** One indexed read when nothing changed; the full snapshot only when `rev` moved. */
+export async function getSnapshot(guestSessionId: string, knownRev?: number): Promise<Snapshot | { rev: number; unchanged: true }> {
+  const [conv] = await query<ConversationRow>(`SELECT ${CONVERSATION_COLUMNS} FROM wa_conversations WHERE guest_session_id = $1`, [guestSessionId]);
+  if (!conv) throw new AppError("session_required", "Session expired. Please reload the page.");
+  const rev = Number(conv.rev);
+  if (knownRev === rev) return { rev, unchanged: true };
+
+  const [messages, turns] = await Promise.all([
+    query<{ id: string; role: ChatMessage["role"]; body: string; event: SystemEvent | null; buttons: QuickReply[]; created_at: Date }>(
+      `SELECT id, role, body, event, buttons, created_at FROM (
+         SELECT * FROM wa_messages WHERE guest_session_id = $1 ORDER BY id DESC LIMIT 150
+       ) t ORDER BY id`,
+      [guestSessionId],
+    ),
+    query<{
+      id: string; mode: TurnView["mode"]; provider: string | null; model: string | null; fallback_reason: string | null; latency_ms: number;
+      llm_invoked: boolean; guard: TurnGuard; tokens_in: number; tokens_out: number; tools: ToolEventView[]; created_at: Date;
+    }>(
+      `SELECT id, mode, provider, model, fallback_reason, latency_ms, llm_invoked, guard, tokens_in, tokens_out, tools, created_at
+         FROM wa_turns WHERE guest_session_id = $1 ORDER BY created_at DESC LIMIT 8`,
+      [guestSessionId],
+    ),
+  ]);
+  return {
+    rev,
+    sessionLabel: guestSessionId.slice(0, 8),
+    conversation: { status: conv.status, lead: toLead(conv), handoffReason: conv.handoff_reason, createdAt: conv.created_at.toISOString() },
+    messages: messages.map((m) => ({ id: Number(m.id), role: m.role, body: m.body, event: m.event, buttons: m.buttons, createdAt: m.created_at.toISOString() })),
+    turns: turns.map((t) => ({
+      id: t.id,
+      createdAt: t.created_at.toISOString(),
+      mode: t.mode,
+      provider: t.provider,
+      model: t.model,
+      fallbackReason: t.fallback_reason,
+      latencyMs: t.latency_ms,
+      llmInvoked: t.llm_invoked,
+      guard: t.guard,
+      tokensIn: t.tokens_in,
+      tokensOut: t.tokens_out,
+      tools: t.tools,
+    })),
+  };
+}
