@@ -42,6 +42,9 @@ export function WhatsAppBar({ demo, t }: { demo: WaDemoState; t: Dict }) {
               {w.open}
             </a>
           ) : null}
+          <a href="/privacy" target="_blank" className="rounded text-muted underline underline-offset-4 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+            {w.privacy}
+          </a>
           <Button variant="outline" onClick={demo.closeLink}>
             {w.cancel}
           </Button>

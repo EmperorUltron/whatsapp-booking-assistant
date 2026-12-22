@@ -38,6 +38,7 @@ export interface Dict {
     open: string;
     validFor: string;
     cancel: string;
+    privacy: string;
     linked: (label: string) => string;
     disconnect: string;
     composerOff: string;
@@ -150,6 +151,7 @@ export const DICTS: Record<Lang, Dict> = {
       open: "Buka WhatsApp",
       validFor: "Berlaku 15 menit, sekali pakai",
       cancel: "Tutup",
+      privacy: "Privasi",
       linked: (label) => `Tersambung ke WhatsApp ${label}`,
       disconnect: "Putuskan",
       composerOff: "Chat ini tersambung ke WhatsApp. Kirim pesan dari HP.",
@@ -279,6 +281,7 @@ export const DICTS: Record<Lang, Dict> = {
       open: "Open WhatsApp",
       validFor: "Valid for 15 minutes, single use",
       cancel: "Close",
+      privacy: "Privacy",
       linked: (label) => `Connected to WhatsApp ${label}`,
       disconnect: "Disconnect",
       composerOff: "This chat is connected to WhatsApp. Send messages from the phone.",
