@@ -1,11 +1,10 @@
 import { APICallError, generateText, isStepCount, Output, RetryError, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
-import { createMistral } from "@ai-sdk/mistral";
 import type { z } from "zod";
 import { env } from "./env";
 
-export type ProviderName = "gemini" | "groq" | "mistral";
+export type ProviderName = "gemini" | "groq";
 
 export interface StructuredRequest<T> {
   system: string;
@@ -151,11 +150,7 @@ export interface ToolLoopAttempt {
   maxRetries?: number;
 }
 
-/**
- * Gemini, then one fallback: Groq when its key is set, otherwise Mistral.
- * Two attempts at most, so a turn with two timeouts still ends within the route's 60 s limit.
- */
-export function configuredToolModels(): ToolLoopAttempt[] {
+function configuredToolModels(): ToolLoopAttempt[] {
   const e = env();
   const attempts: ToolLoopAttempt[] = [];
   if (e.GOOGLE_GENERATIVE_AI_API_KEY) {
@@ -165,21 +160,18 @@ export function configuredToolModels(): ToolLoopAttempt[] {
       modelId: e.GEMINI_MODEL,
       model: google(e.GEMINI_MODEL),
       // With no second provider, one retry per step rides out Gemini's short 503s. Finished tool calls are not repeated.
-      maxRetries: e.GROQ_API_KEY || e.MISTRAL_API_KEY ? 0 : 1,
+      maxRetries: e.GROQ_API_KEY ? 0 : 1,
     });
   }
   if (e.GROQ_API_KEY) {
     const groq = createGroq({ apiKey: e.GROQ_API_KEY });
     attempts.push({ provider: "groq", modelId: e.GROQ_MODEL, model: groq(e.GROQ_MODEL), maxRetries: 1 });
-  } else if (e.MISTRAL_API_KEY) {
-    const mistral = createMistral({ apiKey: e.MISTRAL_API_KEY });
-    attempts.push({ provider: "mistral", modelId: e.MISTRAL_MODEL, model: mistral(e.MISTRAL_MODEL), maxRetries: 1 });
   }
   return attempts;
 }
 
 /**
- * Bounded tool-calling loop with the Gemini → Groq or Mistral fallback.
+ * Bounded tool-calling loop with the same Gemini → Groq fallback.
  * A fallback restarts the turn, so every write tool passed in must be idempotent.
  * `attempts` exists for tests (AI SDK mock models).
  */

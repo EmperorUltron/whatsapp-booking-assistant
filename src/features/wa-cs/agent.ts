@@ -11,7 +11,7 @@ import { aiLocked } from "./state-machine";
 import { buildToolSet, createToolContext, slotButtons } from "./tools";
 
 export interface AgentDeps {
-  /** Tests inject a fake or a spy; production uses Gemini with a Groq or Mistral fallback. */
+  /** Tests inject a fake or a spy; production uses Gemini with Groq fallback. */
   llm?: ToolLoopGenerator;
 }
 

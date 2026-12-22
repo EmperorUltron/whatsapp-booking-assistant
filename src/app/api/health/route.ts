@@ -14,7 +14,7 @@ export async function GET() {
       status: ready ? "ok" : "degraded",
       checks: {
         database: db,
-        llm: f.gemini || f.groq || f.mistral ? "configured" : "rules_only",
+        llm: f.gemini || f.groq ? "configured" : "rules_only",
         rateLimit: f.upstash ? "upstash" : "memory",
         turnstile: f.turnstile,
         tracing: f.langfuse,

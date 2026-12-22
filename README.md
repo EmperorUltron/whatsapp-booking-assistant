@@ -38,7 +38,7 @@ flowchart LR
   INJ -->|blocked| REF[Fixed refusal]
   INJ -->|ok| AGENT[Tool-calling agent<br/>max 3 tool rounds]
   AGENT <-->|primary| GEM[Gemini]
-  AGENT <-->|429, timeout, 5xx| GROQ[Groq or Mistral]
+  AGENT <-->|429, timeout, 5xx| GROQ[Groq]
   AGENT -->|both down or no keys| RULES[Rule-based agent<br/>same tools]
   AGENT & RULES --> TOOLS[5 validated tools]
   TOOLS <-->|transactions, row locks| DB[(Neon Postgres<br/>wa_* tables)]
@@ -97,8 +97,8 @@ npm run seed:wa && npm run dev # creates wa_* tables, seeds, starts http://local
 | Variable | Needed? | Without it |
 |---|---|---|
 | `DATABASE_URL` | Yes | The demo cannot start a session |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | For AI replies | Groq or Mistral, or the labelled rule mode |
-| `GROQ_API_KEY` or `MISTRAL_API_KEY` | Fallback (Groq wins if both are set). Mistral's free plan may train on requests: fictional data only | No second provider; Gemini gets one retry per step, then rule mode |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | For AI replies | Groq, or the labelled rule mode |
+| `GROQ_API_KEY` | Fallback | No second provider; Gemini gets one retry per step, then rule mode |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | For a public deployment | Rate limit counts per server instance only |
 | Turnstile, Langfuse | Optional | Off |
 

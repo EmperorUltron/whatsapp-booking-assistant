@@ -3,7 +3,6 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? "postgres://postgres
 for (const key of [
   "GOOGLE_GENERATIVE_AI_API_KEY",
   "GROQ_API_KEY",
-  "MISTRAL_API_KEY",
   "UPSTASH_REDIS_REST_URL",
   "UPSTASH_REDIS_REST_TOKEN",
   "TURNSTILE_SECRET_KEY",
