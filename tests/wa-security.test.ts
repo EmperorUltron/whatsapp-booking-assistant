@@ -322,6 +322,13 @@ describe("(f) injection and medical safety", () => {
     expect(await status()).toBe("handoff_requested");
   });
 
+  it.each(["Besok ada slot scaling gigi jam berapa aja?", "Jadwal kosong scaling besok jam berapa kak?"])("rule mode answers a slot question with slots, not prices: %s", async (text) => {
+    const v = await visitor();
+    const { snapshot } = await v.send(text);
+    expect(snapshot.turns[0]!.tools.map((x) => x.tool)).toContain("check_available_slots");
+    expect(lastAi(snapshot).body).toContain("yang kosong");
+  });
+
   it("two messages at once in rule mode: the loser is told the slot is full, not asked to start over", async () => {
     const id = await sessionId();
     const down: ToolLoopGenerator = async () => {

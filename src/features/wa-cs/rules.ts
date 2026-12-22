@@ -182,7 +182,9 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     return null;
   };
 
-  const bookingNow = has(text, INTENT.booking) || (has(text, INTENT.slots) && !has(text, INTENT.price));
+  // "jam berapa" asks for a time, not a price.
+  const asksPrice = has(text.replace(/\bjam berapa\b/gi, ""), INTENT.price);
+  const bookingNow = has(text, INTENT.booking) || (has(text, INTENT.slots) && !asksPrice);
   const bookingOpen = input.openMessages.some((m) => has(m, INTENT.booking) || has(m, INTENT.slots));
   const answersBooking = askedForName || parseTime(text) !== null || parseDate(text, today) !== null || findService(text, services) !== null;
   const isQuestion = has(text, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment);
