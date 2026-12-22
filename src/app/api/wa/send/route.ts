@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { errorResponse } from "@/lib/core/errors";
+import { AppError, errorResponse } from "@/lib/core/errors";
 import { scheduleTrace } from "@/lib/core/langfuse";
 import { clientIp } from "@/lib/core/rate-limit";
 import { assertHuman } from "@/lib/core/turnstile";
@@ -7,6 +7,7 @@ import { handleCustomerMessage } from "@/features/wa-cs/agent";
 import { getSnapshot } from "@/features/wa-cs/db-queries";
 import { jsonNoStore, limitChat, rateLimitHeaders, readBody, requireSession } from "@/features/wa-cs/http";
 import { sendRequestSchema } from "@/features/wa-cs/schema";
+import { isLinked } from "@/features/wa-cs/whatsapp";
 
 export const maxDuration = 60;
 
@@ -16,6 +17,8 @@ export async function POST(req: NextRequest) {
     const rl = await limitChat(req);
     const body = await readBody(req, sendRequestSchema);
     const guestSessionId = await requireSession(req);
+    // Otherwise the phone would get answers to questions it never asked.
+    if (await isLinked(guestSessionId)) throw new AppError("conflict", "This chat is connected to WhatsApp. Send from the phone.");
     await assertHuman(body.turnstileToken, clientIp(req.headers));
 
     const startedAt = new Date();

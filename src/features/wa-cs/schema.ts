@@ -27,6 +27,7 @@ export const sendRequestSchema = z.strictObject({
 });
 export const adminReplySchema = z.strictObject({ text: z.string().trim().min(1).max(MAX_ADMIN_REPLY_CHARS) });
 export const handoffSchema = z.strictObject({ action: z.enum(["takeover", "release", "resolve"]) });
+export const linkActionSchema = z.strictObject({ action: z.enum(["create", "unlink"]) });
 export const emptyBodySchema = z.strictObject({});
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -95,6 +96,21 @@ export interface QuickReply {
   text: string;
 }
 
+export type DeliveryStatus = "queued" | "sending" | "sent" | "delivered" | "read" | "failed";
+
+/** What happened to a reply on its way to the paired WhatsApp number. errorCode is Meta's. */
+export interface Delivery {
+  status: DeliveryStatus;
+  errorCode: number | null;
+}
+
+export interface WhatsAppLink {
+  code: string;
+  /** wa.me link with the code filled in, when the business number is configured. */
+  url: string | null;
+  expiresAt: string;
+}
+
 export interface ChatMessage {
   id: number;
   role: "customer" | "ai" | "admin" | "system";
@@ -102,6 +118,8 @@ export interface ChatMessage {
   event: SystemEvent | null;
   buttons: QuickReply[];
   createdAt: string;
+  /** Null for the web simulator. */
+  delivery: Delivery | null;
 }
 
 export interface ConversationView {
@@ -139,6 +157,8 @@ export interface TurnView {
 export interface Snapshot {
   rev: number;
   sessionLabel: string;
+  /** Set while this sandbox is paired with a WhatsApp number; label shows the last digits only. */
+  whatsapp: { label: string } | null;
   conversation: ConversationView;
   messages: ChatMessage[];
   turns: TurnView[];

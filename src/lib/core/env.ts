@@ -36,6 +36,17 @@ const schema = z.object({
   WA_GEMINI_THINKING_LEVEL: z.preprocess(emptyToUndefined, z.enum(["minimal", "low", "medium", "high"]).default("low")),
   WA_RATE_LIMIT_PER_MINUTE: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(1000).default(12)),
 
+  /** WhatsApp Cloud API. The webhook answers 404 until all four of these are set. */
+  WHATSAPP_ACCESS_TOKEN: optionalString,
+  WHATSAPP_APP_SECRET: optionalString,
+  WHATSAPP_VERIFY_TOKEN: optionalString,
+  WHATSAPP_PHONE_NUMBER_ID: z.preprocess(emptyToUndefined, z.string().regex(/^\d+$/).optional()),
+  /** The number customers write to, digits only with country code. Used for the wa.me link. */
+  WHATSAPP_DISPLAY_NUMBER: z.preprocess(emptyToUndefined, z.string().regex(/^\d{6,15}$/).optional()),
+  WHATSAPP_GRAPH_VERSION: z.preprocess(emptyToUndefined, z.string().regex(/^v\d+\.\d+$/).default("v26.0")),
+  /** People send several short messages in a row: wait this long, then answer them as one. */
+  WHATSAPP_DEBOUNCE_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(10_000).default(2500)),
+
   UPSTASH_REDIS_REST_URL: optionalString,
   UPSTASH_REDIS_REST_TOKEN: optionalString,
   RATE_LIMIT_PER_MINUTE: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(1000).default(10)),
@@ -75,6 +86,7 @@ export function features() {
     database: Boolean(e.DATABASE_URL),
     gemini: Boolean(e.GOOGLE_GENERATIVE_AI_API_KEY),
     groq: Boolean(e.GROQ_API_KEY),
+    whatsapp: Boolean(e.WHATSAPP_ACCESS_TOKEN && e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY_TOKEN && e.WHATSAPP_PHONE_NUMBER_ID),
     upstash: Boolean(e.UPSTASH_REDIS_REST_URL && e.UPSTASH_REDIS_REST_TOKEN),
     turnstile: Boolean(e.TURNSTILE_SECRET_KEY && e.NEXT_PUBLIC_TURNSTILE_SITE_KEY),
     langfuse: Boolean(e.LANGFUSE_PUBLIC_KEY && e.LANGFUSE_SECRET_KEY),

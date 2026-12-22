@@ -24,7 +24,8 @@ export function ChatPane({ demo, t, lang, turnstileSiteKey }: { demo: WaDemoStat
   const aiTyping = pending !== null && status !== "human_active";
   const lastId = messages.at(-1)?.id ?? 0;
   const lastOtherId = messages.findLast((m) => m.role === "ai" || m.role === "admin")?.id ?? 0;
-  const canSend = snapshot !== null && pending === null && (!turnstileSiteKey || Boolean(token));
+  const linked = Boolean(snapshot?.whatsapp);
+  const canSend = snapshot !== null && !linked && pending === null && (!turnstileSiteKey || Boolean(token));
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -163,6 +164,7 @@ export function ChatPane({ demo, t, lang, turnstileSiteKey }: { demo: WaDemoStat
               id="wa-input"
               rows={1}
               value={input}
+              disabled={linked}
               maxLength={MAX_MESSAGE_CHARS}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -171,7 +173,7 @@ export function ChatPane({ demo, t, lang, turnstileSiteKey }: { demo: WaDemoStat
                   void submit(input, true);
                 }
               }}
-              placeholder={t.chat.placeholder}
+              placeholder={linked ? t.whatsapp.composerOff : t.chat.placeholder}
               className="block max-h-28 min-h-11 w-full resize-none rounded-[22px] border border-transparent bg-white px-4 py-2.5 text-base leading-6 [field-sizing:content] placeholder:text-[#6f7d79] focus-visible:border-wa focus-visible:outline-none sm:text-sm sm:leading-6"
             />
             {input.length > MAX_MESSAGE_CHARS - 80 ? (

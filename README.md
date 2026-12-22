@@ -4,7 +4,7 @@ A customer-service assistant for a fictional clinic (*Klinik Sehat Prima*). It a
 
 **Live demo:** https://wa-cs-booking-demo.vercel.app
 
-> Everything here is fictional: clinic, prices, slots, names. The chat is a **web simulator**, not a connection to WhatsApp. What it takes to connect a real number is under [Production upgrade path](#production-upgrade-path).
+> Everything here is fictional: clinic, prices, slots, names. Visitors use a **web simulator**. The same agent also has a [WhatsApp channel](#whatsapp-channel) on Meta's official Cloud API, switched on by environment variables.
 
 ## Why a business cares
 
@@ -63,10 +63,11 @@ src/features/wa-cs/       all domain logic for this demo
   guard.ts                prompt, injection check, reply check
   rules.ts                keyless and fallback agent
   agent.ts                one customer turn, start to finish
+  whatsapp.ts             pairing, incoming messages, outbox for the WhatsApp channel
   ui/                     split-screen interface, ID/EN texts
-src/app/api/wa/           session, messages, send, bookings, reset, admin/*
+src/app/api/wa/           session, messages, send, bookings, reset, admin/*, link, webhook
 seed/wa-cs/               fictional services and articles
-tests/                    78 tests against a real Postgres
+tests/                    107 tests against a real Postgres
 ```
 
 ## OWASP Top 10 for LLM Applications (2026)
@@ -100,6 +101,8 @@ npm run seed:wa && npm run dev # creates wa_* tables, seeds, starts http://local
 | `GOOGLE_GENERATIVE_AI_API_KEY` | For AI replies | Groq, or the labelled rule mode |
 | `GROQ_API_KEY` | Second provider | A second Gemini model (`GEMINI_FALLBACK_MODEL`) takes over, then rule mode. It has its own quota but shares Google's outages |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | For a public deployment | Rate limit counts per server instance only |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | For the WhatsApp channel, all four | Webhook answers 404, simulator only |
+| `WHATSAPP_DISPLAY_NUMBER` | Optional | No "Open WhatsApp" link next to the code |
 | Turnstile, Langfuse | Optional | Off |
 
 The seed creates only `wa_*` tables and contains no `DROP`, so it can share a database with another demo.
@@ -111,6 +114,27 @@ npm run typecheck && npm run lint && npm test && npm run build
 Tests need a local Postgres at `postgres://postgres@localhost:5433/wa_test`, or set `TEST_DATABASE_URL`. Use a throwaway database.
 
 On Vercel, `vercel-build` runs the seed before the build. `GET /api/health` shows which parts are active.
+
+## WhatsApp channel
+
+Same agent, lock, booking code and dashboard, with a phone in place of the simulator. Open the demo with `?wa=1`, press **Sambungkan WhatsApp**, and send the one-time code from a phone to the business number. That phone is now the customer of that sandbox, and admin replies go to WhatsApp.
+
+```
+Meta -> POST /api/wa/webhook -> check signature -> store once (message id) -> 200
+                                                      |
+        after the 200: wait 2.5 s, take all new messages -> agent -> outbox -> Cloud API
+```
+
+- **Pairing instead of a shared inbox.** The page is public and has no staff login, so a real chat is visible only to the person who sent that page's code. A sender without a pairing gets one fixed instruction and never reaches the LLM.
+- **Meta repeats deliveries** for up to 7 days when it gets no 200. The message id is a primary key, so repeats are dropped.
+- **One answer for several quick messages.** Each reply is billed, so messages sent within 2.5 seconds are answered together.
+- **Outbox.** A reply and its delivery row are written in one transaction and claimed once. The admin sees sent, delivered, read, or the reason it failed.
+- **People may hide their number.** Meta then sends only a user id; pairing and replies work with either.
+- **Data.** The phone number is stored only while paired, shown as its last 4 digits, and deleted on disconnect, on reset, or with the expired sandbox.
+
+Setup in the [Meta app dashboard](https://developers.facebook.com/apps): create an app with the "Connect with customers through WhatsApp" use case, add your phone as a test recipient, set the callback URL to `https://<host>/api/wa/webhook` with your verify token, and subscribe to `messages`. The token on the API Setup page expires within about a day; a system user token does not. If Meta's test button works but real messages do not arrive, check that the app is subscribed to the WhatsApp account (`GET /<account id>/subscribed_apps`).
+
+Not covered: images and voice notes (answered with "text only"), message templates, group chats.
 
 ## Honest trade-offs
 
@@ -127,13 +151,14 @@ The agent, tools, lock and booking code stay as they are. The transport and the 
 
 **Option A: official WhatsApp Business Cloud API (recommended)**
 
+The connection itself is built, see [WhatsApp channel](#whatsapp-channel). For a client:
+
 1. Client owns the Meta Business account, the WhatsApp number and the payment method.
-2. Add `GET/POST /api/wa/webhook`: answer Meta's verification challenge, check the `X-Hub-Signature-256` signature, store the message id to ignore repeated deliveries, reply 200 quickly and process in a queue.
-3. Map the sender's number to a conversation in place of the demo cookie.
-4. Send `insertAiReply` output and admin replies through the Cloud API. The slot buttons already keep to a maximum of 3, the limit for reply buttons.
-5. Outside the 24-hour customer service window only approved templates can be sent, so reminders need templates.
-6. Replace the per-visitor slots with one shared calendar per branch, or the client's own booking system.
-7. Add staff login, an audit log, a data-retention period and a privacy notice. Health data counts as specific personal data under Indonesia's UU PDP, so agree on this with the client before collecting any.
+2. Replace the pairing code: every sender becomes a conversation in one staff inbox, so staff login and roles come first.
+3. Move the work after the webhook's 200 from Next.js `after` to a durable queue. `after` is not retried if the server stops; a stored message is then answered only when the customer writes again.
+4. Outside the 24-hour customer service window only approved templates can be sent, so reminders need templates.
+5. Replace the per-visitor slots with one shared calendar per branch, or the client's own booking system.
+6. Add an audit log, a data-retention period and a privacy notice. Health data counts as specific personal data under Indonesia's UU PDP, so agree on this with the client before collecting any.
 
 **Option B: self-hosted n8n on a VPS in Jakarta**
 

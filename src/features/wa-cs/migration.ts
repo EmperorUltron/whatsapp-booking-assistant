@@ -107,6 +107,40 @@ CREATE TABLE IF NOT EXISTS wa_turns (
   created_at       timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS wa_turns_session_idx ON wa_turns (guest_session_id, created_at DESC);
+
+-- WhatsApp channel. A sandbox is paired with one WhatsApp contact by a one-time code.
+-- Everything here is deleted with the sandbox, phone number included.
+CREATE TABLE IF NOT EXISTS wa_links (
+  guest_session_id uuid PRIMARY KEY REFERENCES wa_sessions(id) ON DELETE CASCADE,
+  code_hash        text UNIQUE,
+  code_expires_at  timestamptz,
+  wa_phone         text UNIQUE,
+  wa_user_id       text UNIQUE,
+  linked_at        timestamptz
+);
+
+-- Incoming messages: the primary key drops Meta's repeated deliveries, claimed_at makes each one answered once.
+-- Rows without a session (senders that are not paired) hold the message id only.
+CREATE TABLE IF NOT EXISTS wa_inbound (
+  wamid            text PRIMARY KEY,
+  seq              bigint GENERATED ALWAYS AS IDENTITY,
+  guest_session_id uuid REFERENCES wa_sessions(id) ON DELETE CASCADE,
+  kind             text,
+  body             text,
+  received_at      timestamptz NOT NULL DEFAULT now(),
+  claimed_at       timestamptz
+);
+CREATE INDEX IF NOT EXISTS wa_inbound_open_idx ON wa_inbound (guest_session_id) WHERE claimed_at IS NULL;
+
+-- Outbox: written in the same transaction as the AI or admin message it delivers.
+CREATE TABLE IF NOT EXISTS wa_deliveries (
+  message_id       bigint PRIMARY KEY REFERENCES wa_messages(id) ON DELETE CASCADE,
+  guest_session_id uuid NOT NULL REFERENCES wa_sessions(id) ON DELETE CASCADE,
+  status           text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sending','sent','delivered','read','failed')),
+  wamid            text UNIQUE,
+  error_code       int
+);
+CREATE INDEX IF NOT EXISTS wa_deliveries_queue_idx ON wa_deliveries (guest_session_id) WHERE status = 'queued';
 `;
 
 export async function migrateWa(): Promise<void> {

@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { features } from "@/lib/core/env";
 import { errorResponse } from "@/lib/core/errors";
 import { createSession, getBookings, getSnapshot, listServices, refreshSession, resolveSession } from "@/features/wa-cs/db-queries";
 import { jsonNoStore, limitAction, readBody, SESSION_COOKIE, setSessionCookie } from "@/features/wa-cs/http";
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
       newToken = created.token;
     }
     const [snapshot, bookings] = await Promise.all([getSnapshot(guestSessionId), getBookings(guestSessionId)]);
-    const res = jsonNoStore({ snapshot, bookings });
+    const res = jsonNoStore({ snapshot, bookings, whatsapp: features().whatsapp });
     if (newToken) setSessionCookie(res, newToken);
     return res;
   } catch (err) {

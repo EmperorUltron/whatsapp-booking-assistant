@@ -11,6 +11,7 @@ import { ChatPane } from "./chat-pane";
 import { DICTS } from "./i18n";
 import { ClinicMark, StatusPill } from "./shared";
 import { useWaDemo } from "./use-wa-demo";
+import { WhatsAppBar } from "./whatsapp-bar";
 
 export function WaDemo({ turnstileSiteKey }: { turnstileSiteKey?: string }) {
   const [lang, setLang] = useState<Lang>("id");
@@ -63,6 +64,8 @@ export function WaDemo({ turnstileSiteKey }: { turnstileSiteKey?: string }) {
           </Button>
         </div>
       </header>
+
+      <WhatsAppBar demo={demo} t={t} />
 
       {demo.error ? (
         <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950">

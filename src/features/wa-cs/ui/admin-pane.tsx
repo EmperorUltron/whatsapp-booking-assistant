@@ -8,7 +8,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/core/cn";
 import { formatDate, formatIdr, formatTime } from "../dates";
-import { MAX_ADMIN_REPLY_CHARS, SLOT_TIMES, type Lang, type Resource, type Service, type TurnView } from "../schema";
+import { MAX_ADMIN_REPLY_CHARS, SLOT_TIMES, type Delivery, type Lang, type Resource, type Service, type TurnView } from "../schema";
 import type { Dict } from "./i18n";
 import { clockTime, StatusPill } from "./shared";
 import type { WaDemoState } from "./use-wa-demo";
@@ -144,6 +144,7 @@ function Inbox({ demo, t, lang, onSeeSchedule }: Props & { onSeeSchedule: () => 
                     {clockTime(m.createdAt)}
                   </time>
                   <p className="col-span-2 max-w-prose whitespace-pre-wrap text-[#2b3936] [overflow-wrap:anywhere]">{m.body}</p>
+                  {m.delivery ? <DeliveryNote delivery={m.delivery} t={t} /> : null}
                 </li>
               ),
             )}
@@ -210,6 +211,19 @@ function Inbox({ demo, t, lang, onSeeSchedule }: Props & { onSeeSchedule: () => 
         ) : null}
       </aside>
     </div>
+  );
+}
+
+/** Meta's error codes, turned into something an admin can act on. */
+const FAILURE: Record<number, keyof Dict["whatsapp"]["failure"]> = { 131030: "not_allowed", 131047: "window", 190: "token" };
+
+function DeliveryNote({ delivery: d, t }: { delivery: Delivery; t: Dict }) {
+  const failed = d.status === "failed";
+  return (
+    <p className={cn("col-span-2 text-xs", failed ? "font-semibold text-red-700" : "text-muted")}>
+      {t.whatsapp.delivery[d.status]}
+      {failed ? `: ${t.whatsapp.failure[FAILURE[d.errorCode ?? 0] ?? "other"]}` : null}
+    </p>
   );
 }
 

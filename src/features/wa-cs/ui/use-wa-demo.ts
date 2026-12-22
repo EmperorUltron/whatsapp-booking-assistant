@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BookingsPayload, Lang, RateLimitView, Snapshot } from "../schema";
+import type { BookingsPayload, Lang, RateLimitView, Snapshot, WhatsAppLink } from "../schema";
 
 export type DemoError = "rateLimited" | "generic" | "offline" | "expired" | "conflict";
 type AdminAction = "takeover" | "release" | "resolve";
@@ -29,7 +29,7 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 
 const statusOf = (err: unknown) => (typeof err === "object" && err !== null && "status" in err ? (err as ApiFailure).status : 0);
 
-type SessionPayload = { snapshot: Snapshot; bookings: BookingsPayload };
+type SessionPayload = { snapshot: Snapshot; bookings: BookingsPayload; whatsapp: boolean };
 
 // React strict mode mounts twice in development; one shared promise keeps that to one session.
 let opening: Promise<SessionPayload> | null = null;
@@ -47,7 +47,9 @@ export function useWaDemo() {
   const [rateLimit, setRateLimit] = useState<RateLimitView | null>(null);
   const [error, setError] = useState<DemoError | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [busy, setBusy] = useState<AdminAction | "reply" | "reset" | null>(null);
+  const [busy, setBusy] = useState<AdminAction | "reply" | "reset" | "link" | null>(null);
+  const [link, setLink] = useState<WhatsAppLink | null>(null);
+  const [canLink, setCanLink] = useState(false);
   const rev = useRef(-1);
   /** Bumped on reset so answers that belong to the old session are ignored. */
   const epoch = useRef(0);
@@ -59,6 +61,9 @@ export function useWaDemo() {
     setBookings(p.bookings);
     setPending(null);
     setLoadFailed(false);
+    setLink(null);
+    // A test number only answers phones registered at Meta, so the button stays out of sight for other visitors.
+    setCanLink(p.whatsapp && new URLSearchParams(window.location.search).has("wa"));
   }, []);
 
   const apply = useCallback((next: Snapshot, forEpoch: number) => {
@@ -104,6 +109,8 @@ export function useWaDemo() {
   }, [replaceAll]);
 
   const ready = snapshot !== null;
+  // Messages arrive from a phone then: the tab is watched without being clicked. Same while waiting for the code.
+  const watching = Boolean(snapshot?.whatsapp) || link !== null;
   useEffect(() => {
     if (!ready) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -127,7 +134,7 @@ export function useWaDemo() {
       if (stopped || document.hidden || timer) return;
       const idle = Date.now() - lastActive;
       if (idle > STOP_AFTER_MS) return;
-      timer = setTimeout(tick, idle > IDLE_AFTER_MS ? IDLE_POLL_MS : POLL_MS);
+      timer = setTimeout(tick, idle > IDLE_AFTER_MS && !watching ? IDLE_POLL_MS : POLL_MS);
     };
     const wake = () => {
       const wasIdle = Date.now() - lastActive > IDLE_AFTER_MS;
@@ -159,7 +166,7 @@ export function useWaDemo() {
       window.removeEventListener("pointerdown", wake);
       window.removeEventListener("keydown", wake);
     };
-  }, [ready, apply, recover]);
+  }, [ready, watching, apply, recover]);
 
   /** Returns false when the message was not accepted, so the composer can keep the text. */
   async function send(text: string, lang: Lang, turnstileToken?: string): Promise<boolean> {
@@ -208,13 +215,22 @@ export function useWaDemo() {
       apply((await api<{ snapshot: Snapshot }>("admin/reply", { text })).snapshot, at);
     });
 
+  const createLink = () => run("link", async () => setLink((await api<{ link: WhatsAppLink }>("link", { action: "create" })).link));
+
+  const unlink = () =>
+    run("link", async () => {
+      const at = epoch.current;
+      setLink(null);
+      apply((await api<{ snapshot: Snapshot }>("link", { action: "unlink" })).snapshot, at);
+    });
+
   const reset = () =>
     run("reset", async () => {
       epoch.current++;
       replaceAll(await api<SessionPayload>("reset", {}));
     });
 
-  return { snapshot, bookings, pending, rateLimit, error, dismissError: () => setError(null), loadFailed, retryLoad: load, busy, send, handoff, adminReply, reset };
+  return { snapshot, bookings, pending, rateLimit, error, dismissError: () => setError(null), loadFailed, retryLoad: load, busy, send, handoff, adminReply, reset, canLink, link, createLink, closeLink: () => setLink(null), unlink };
 }
 
 export type WaDemoState = ReturnType<typeof useWaDemo>;

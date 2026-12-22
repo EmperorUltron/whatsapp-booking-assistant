@@ -16,6 +16,7 @@ export async function GET() {
         database: db,
         llm: f.gemini || f.groq ? "configured" : "rules_only",
         rateLimit: f.upstash ? "upstash" : "memory",
+        whatsapp: f.whatsapp,
         turnstile: f.turnstile,
         tracing: f.langfuse,
       },

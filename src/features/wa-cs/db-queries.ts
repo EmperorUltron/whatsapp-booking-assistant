@@ -11,6 +11,7 @@ import type {
   BookingView,
   ChatMessage,
   ConversationStatus,
+  DeliveryStatus,
   Lead,
   QuickReply,
   Resource,
@@ -29,7 +30,7 @@ import type {
  * body or from the model.
  */
 
-const SESSION_TTL_HOURS = 24;
+export const SESSION_TTL_HOURS = 24;
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -138,7 +139,7 @@ async function lockConversation(c: PoolClient, guestSessionId: string): Promise<
   return r.rows[0];
 }
 
-const bumpRev = (c: PoolClient, guestSessionId: string) =>
+export const bumpRev = (c: PoolClient, guestSessionId: string) =>
   c.query(`UPDATE wa_conversations SET rev = rev + 1, updated_at = now() WHERE guest_session_id = $1`, [guestSessionId]);
 
 async function insertMessage(
@@ -152,7 +153,16 @@ async function insertMessage(
      VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING id`,
     [conversationId, guestSessionId, m.role, m.body, m.event ?? null, JSON.stringify(m.buttons ?? [])],
   );
-  return Number(r.rows[0]!.id);
+  const id = Number(r.rows[0]!.id);
+  if (m.role === "ai" || m.role === "admin") {
+    // Outbox: committed together with the message, so a paired WhatsApp chat never misses a reply.
+    await c.query(
+      `INSERT INTO wa_deliveries (message_id, guest_session_id)
+       SELECT $1, guest_session_id FROM wa_links WHERE guest_session_id = $2 AND linked_at IS NOT NULL`,
+      [id, guestSessionId],
+    );
+  }
+  return id;
 }
 
 async function applyTransition(
@@ -253,6 +263,12 @@ const toLead = (r: ConversationRow): Lead => ({
   preferredTime: r.lead_preferred_time,
   score: r.lead_score,
 });
+
+export async function getStatus(guestSessionId: string): Promise<ConversationStatus> {
+  const [r] = await query<{ status: ConversationStatus }>(`SELECT status FROM wa_conversations WHERE guest_session_id = $1`, [guestSessionId]);
+  if (!r) throw new AppError("session_required", "Session expired. Please reload the page.");
+  return r.status;
+}
 
 export async function getLead(guestSessionId: string): Promise<Lead> {
   const [r] = await query<ConversationRow>(`SELECT ${CONVERSATION_COLUMNS} FROM wa_conversations WHERE guest_session_id = $1`, [guestSessionId]);
@@ -430,11 +446,18 @@ export async function getSnapshot(guestSessionId: string, knownRev?: number): Pr
   const rev = Number(conv.rev);
   if (knownRev === rev) return { rev, unchanged: true };
 
-  const [messages, turns] = await Promise.all([
-    query<{ id: string; role: ChatMessage["role"]; body: string; event: SystemEvent | null; buttons: QuickReply[]; created_at: Date }>(
-      `SELECT id, role, body, event, buttons, created_at FROM (
+  const [messages, links, turns] = await Promise.all([
+    query<{
+      id: string; role: ChatMessage["role"]; body: string; event: SystemEvent | null; buttons: QuickReply[]; created_at: Date;
+      delivery: DeliveryStatus | null; error_code: number | null;
+    }>(
+      `SELECT t.id, t.role, t.body, t.event, t.buttons, t.created_at, d.status AS delivery, d.error_code FROM (
          SELECT * FROM wa_messages WHERE guest_session_id = $1 ORDER BY id DESC LIMIT 150
-       ) t ORDER BY id`,
+       ) t LEFT JOIN wa_deliveries d ON d.message_id = t.id ORDER BY t.id`,
+      [guestSessionId],
+    ),
+    query<{ tail: string | null }>(
+      `SELECT right(wa_phone, 4) AS tail FROM wa_links WHERE guest_session_id = $1 AND linked_at IS NOT NULL`,
       [guestSessionId],
     ),
     query<{
@@ -449,8 +472,9 @@ export async function getSnapshot(guestSessionId: string, knownRev?: number): Pr
   return {
     rev,
     sessionLabel: guestSessionId.slice(0, 8),
+    whatsapp: links[0] ? { label: links[0].tail ? `•••• ${links[0].tail}` : "WhatsApp" } : null,
     conversation: { status: conv.status, lead: toLead(conv), handoffReason: conv.handoff_reason, createdAt: conv.created_at.toISOString() },
-    messages: messages.map((m) => ({ id: Number(m.id), role: m.role, body: m.body, event: m.event, buttons: m.buttons, createdAt: m.created_at.toISOString() })),
+    messages: messages.map((m) => ({ id: Number(m.id), role: m.role, body: m.body, event: m.event, buttons: m.buttons, createdAt: m.created_at.toISOString(), delivery: m.delivery ? { status: m.delivery, errorCode: m.error_code } : null })),
     turns: turns.map((t) => ({
       id: t.id,
       createdAt: t.created_at.toISOString(),
