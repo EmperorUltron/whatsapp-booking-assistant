@@ -24,6 +24,10 @@ const schema = z.object({
   GROQ_API_KEY: optionalString,
   GROQ_MODEL: z.preprocess(emptyToUndefined, z.string().default("openai/gpt-oss-20b")),
 
+  /** Tool-calling fallback, used when no Groq key is set. */
+  MISTRAL_API_KEY: optionalString,
+  MISTRAL_MODEL: z.preprocess(emptyToUndefined, z.string().default("mistral-small-2603")),
+
   LLM_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1000).max(60000).default(12000)),
   MAX_OUTPUT_TOKENS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(64).max(4096).default(700)),
   /** Minimum cosine similarity for a chunk to count as evidence. Defaults per embedder. */
@@ -73,6 +77,7 @@ export function features() {
     database: Boolean(e.DATABASE_URL),
     gemini: Boolean(e.GOOGLE_GENERATIVE_AI_API_KEY),
     groq: Boolean(e.GROQ_API_KEY),
+    mistral: Boolean(e.MISTRAL_API_KEY),
     upstash: Boolean(e.UPSTASH_REDIS_REST_URL && e.UPSTASH_REDIS_REST_TOKEN),
     turnstile: Boolean(e.TURNSTILE_SECRET_KEY && e.NEXT_PUBLIC_TURNSTILE_SITE_KEY),
     langfuse: Boolean(e.LANGFUSE_PUBLIC_KEY && e.LANGFUSE_SECRET_KEY),
