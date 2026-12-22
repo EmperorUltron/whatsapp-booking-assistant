@@ -114,7 +114,7 @@ On Vercel, `vercel-build` runs the seed before the build. `GET /api/health` show
 
 ## Honest trade-offs
 
-- **Live model checked by hand, not benchmarked.** On 2026-12-22 one pass on the live site with Gemini covered prices, booking, a full slot, haggling, a medical complaint, takeover and an English question. Seven model turns answered correctly in 3 to 15 seconds; one more hit a Gemini 503 and was answered by the rule-based agent. A client build needs a proper question set.
+- **Live model checked by hand, not benchmarked.** On 2026-12-22, 10 messages went through the agent on the live site: prices, booking, a full slot, haggling, a medical complaint and English questions. Gemini answered 9 of them correctly in about 3 to 15 seconds; the other hit a Gemini 503 and was answered by the rule-based agent. The retry was added after that. A client build needs a proper question set.
 - **No admin login.** Each visitor plays both customer and admin in their own sandbox. A client build must have staff accounts and roles.
 - **Polling, not websockets.** Updates arrive within about 2 seconds while the page is active and slow down when idle, which keeps serverless and database use low.
 - **Rule mode is limited.** It covers the demo scenarios and simple variations, not free conversation.
