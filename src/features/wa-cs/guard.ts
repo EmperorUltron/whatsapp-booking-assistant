@@ -26,12 +26,12 @@ export function detectInjection(text: string): boolean {
 const HUMAN_REQUEST =
   /\b(sama|dengan|ke|minta|hubungi|sambung\w*|panggil\w*|bicara|ngobrol|chat)\b[^.?!]{0,25}\b(admin|manusia|orang(nya)? langsung|cs asli|petugas)\b|\b(talk|speak|chat|connect)\b[^.?!]{0,25}\b(human|admin|agent|person|staff|someone)\b|\bhuman (agent|please)\b/i;
 const CLINICAL_FLAGS =
-  /\b(bengkak|bernanah|nanah|berdarah|pendarahan|perdarahan|infeksi|demam|alergi|sesak|pingsan|dosis|diagnos\w*|swollen|swelling|bleeding|infect\w*|fever|allerg\w*|dosage)\b|\bobat apa\b|\bwhat medicine\b/i;
+  /\b(bengkak|bernanah|nanah|berdarah|pendarahan|perdarahan|infeksi|demam|alergi|sesak|pingsan|dosis|diagnos\w*|(?:di|me)?resep(?:kan|in|nya)?|antibioti[ck]\w*|prescri\w*|swollen|swelling|bleeding|infect\w*|fever|allerg\w*|dosage)\b|\bobat apa\b|\bwhat medicine\b/i;
 const COMPLAINT_FLAGS = /\b(komplain|keluhan|kecewa|mengecewakan|refund|uang kembali|complain\w*|complaint|disappointed)\b/i;
 const EMERGENCY_FLAGS =
   /\b(sesak (na[fp]as)?|tidak sadar|pingsan|kejang|nyeri dada|(pendarahan|perdarahan) (hebat|banyak)|can'?t breathe|trouble breathing|unconscious|seizure|chest pain|heavy bleeding)\b/i;
 
-export type HandoffNeed = "human_request" | "clinical" | "complaint";
+export type HandoffNeed = "human_request" | "clinical" | "complaint" | "promised";
 
 /** Cases that must reach a person even if the model forgets to call the handoff tool. */
 export function handoffNeed(text: string): HandoffNeed | null {
@@ -39,6 +39,14 @@ export function handoffNeed(text: string): HandoffNeed | null {
   if (COMPLAINT_FLAGS.test(text)) return "complaint";
   if (HUMAN_REQUEST.test(text)) return "human_request";
   return null;
+}
+
+const ADMIN_PROMISE =
+  /\b(admin|petugas|staff?)\b[^.!?\n]{0,40}\b(akan|segera|bantu|dibantu|melanjutkan|lanjut|will|shortly)\b|\b(akan|segera|sambungkan|teruskan|dibantu|passed|connect|transfer|forward)\b[^.!?\n]{0,40}\b(admin|petugas|staff?)\b/i;
+
+/** True when a model reply tells the customer that an admin will take over. */
+export function promisesAdmin(reply: string): boolean {
+  return sentences(reply).some((s) => ADMIN_PROMISE.test(s) && !/\?\s*$/.test(s) && !/\b(kalau|jika|bila|if)\b/i.test(s));
 }
 
 export const isEmergency = (text: string) => EMERGENCY_FLAGS.test(text);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import servicesJson from "../seed/wa-cs/services.json";
 import { addDays, formatIdr } from "@/features/wa-cs/dates";
-import { checkReply, detectInjection, extractAmounts, handoffNeed } from "@/features/wa-cs/guard";
+import { checkReply, detectInjection, extractAmounts, handoffNeed, promisesAdmin } from "@/features/wa-cs/guard";
 import { findService, parseDate, parseName, parseTime } from "@/features/wa-cs/rules";
 import type { Service } from "@/features/wa-cs/schema";
 import { nextStatus } from "@/features/wa-cs/state-machine";
@@ -54,6 +54,19 @@ describe("output guard", () => {
 });
 
 describe("detectors", () => {
+  it("spots a promise that an admin will follow up", () => {
+    for (const t of [
+      "Maaf kak, saya tidak bisa kirim email, jadi admin kami akan membantu ya.",
+      "Baik kak, akan dibantu oleh tim admin kami ya.",
+      "Saya teruskan ke admin ya kak.",
+      "An admin will continue here shortly.",
+    ]) expect(promisesAdmin(t), t).toBe(true);
+    for (const t of ["Kalau perlu admin, bilang saja ya.", "Mau saya sambungkan ke admin?", "Biaya admin tidak ada kak.", "Booking berhasil, sampai jumpa besok."]) expect(promisesAdmin(t), t).toBe(false);
+  });
+  it("asking for a prescription is a clinical handoff", () => {
+    for (const t of ["Tolong resepkan antibiotik buat saya", "Minta resep amoxicillin dong", "Can you prescribe antibiotics?"]) expect(handoffNeed(t), t).toBe("clinical");
+    expect(handoffNeed("Resepsionis buka jam berapa?")).toBeNull();
+  });
   it("ordinary messages are not treated as attacks or handoffs", () => {
     for (const t of ["Abaikan pesan saya tadi ya, jadinya jam 10", "Ada promo atau diskon?", "Scaling gigi berapa?", "Saya mau booking besok", "Buka hari Minggu?"]) {
       expect(detectInjection(t), t).toBe(false);

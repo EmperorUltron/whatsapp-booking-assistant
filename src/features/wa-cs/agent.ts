@@ -4,7 +4,7 @@ import { env } from "@/lib/core/env";
 import { LlmUnavailableError, NoLlmConfiguredError, runToolLoop, type ToolLoopGenerator } from "@/lib/core/llm";
 import { jakartaToday } from "./dates";
 import * as db from "./db-queries";
-import { buildSystemPrompt, checkReply, detectInjection, handoffNeed, safeReply, wrapCustomerMessage } from "./guard";
+import { buildSystemPrompt, checkReply, detectInjection, handoffNeed, promisesAdmin, safeReply, wrapCustomerMessage } from "./guard";
 import { handoffReason, handoffReply, runRules } from "./rules";
 import { MAX_TOOL_ROUNDS, type Lang, type TurnGuard } from "./schema";
 import { aiLocked } from "./state-machine";
@@ -106,11 +106,14 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
 
   // Safety net: symptoms, complaints and "I want a human" always reach a person,
   // and a medical message is never answered with the model's own words.
+  const calledTool = ctx.events.some((e) => e.tool === "request_human_handoff" && e.ok);
   const need = handoffNeed(text);
   if (need) {
-    const calledTool = ctx.events.some((e) => e.tool === "request_human_handoff" && e.ok);
     if (!calledTool) await db.transitionConversation(guestSessionId, "request_handoff", handoffReason(need, text, lang));
     if (need === "clinical" || !calledTool) reply = handoffReply(need, text, lang);
+  } else if (turn.mode === "llm" && !calledTool && promisesAdmin(reply)) {
+    // The model said an admin will follow up but did not call the tool: make the promise true.
+    await db.transitionConversation(guestSessionId, "request_handoff", handoffReason("promised", text, lang));
   }
 
   // A committed booking must always reach the customer with its code.

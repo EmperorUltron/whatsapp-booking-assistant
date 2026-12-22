@@ -133,6 +133,7 @@ export function handoffReason(need: HandoffNeed, text: string, lang: Lang): stri
     clinical: { id: "Pertanyaan atau keluhan medis", en: "Medical question or symptom" },
     complaint: { id: "Komplain pelanggan", en: "Customer complaint" },
     human_request: { id: "Pelanggan minta bicara dengan admin", en: "Customer asked for a human" },
+    promised: { id: "Perlu ditindaklanjuti admin", en: "Needs admin follow-up" },
   }[need][lang];
   const quote = text.length > 110 ? `${text.slice(0, 107)}...` : text;
   return `${label}: "${quote}"`;
@@ -171,7 +172,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   }
 
   const askedForName = Boolean(input.lastReply?.toLowerCase().includes(ASK_NAME[lang].toLowerCase()));
-  const newestFirst = [...input.openMessages].reverse();
+  // A booking committed by a parallel message can push this one out of openMessages.
+  const newestFirst = [text, ...[...input.openMessages].reverse()];
   const pick = <T>(fn: (s: string) => T | null): T | null => {
     for (const m of newestFirst) {
       const v = fn(m);

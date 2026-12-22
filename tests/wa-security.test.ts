@@ -12,6 +12,7 @@ import { resetMemoryRateLimiter } from "@/lib/core/rate-limit";
 import { handleCustomerMessage } from "@/features/wa-cs/agent";
 import { addDays, jakartaToday } from "@/features/wa-cs/dates";
 import * as db from "@/features/wa-cs/db-queries";
+import type { Snapshot } from "@/features/wa-cs/schema";
 import { seedWa } from "@/features/wa-cs/seed";
 import { buildToolSet, createToolContext, executeTool } from "@/features/wa-cs/tools";
 import { call, freshIp, lastAi, visitor } from "./helpers";
@@ -308,6 +309,28 @@ describe("(f) injection and medical safety", () => {
     await db.transitionConversation(id, "request_handoff", "sudah diminta");
     await handleCustomerMessage(id, "Sekarang demam juga, dosis obatnya berapa?", "id", { llm: scripted(async () => "Minum 3 kali sehari.") });
     expect(JSON.stringify(await db.getSnapshot(id))).not.toContain("3 kali sehari");
+  });
+
+  it("a model that promises an admin without calling the tool still flags the chat", async () => {
+    const id = await sessionId();
+    const say = (reply: string) => handleCustomerMessage(id, "Kirim bukti booking ke email saya ya", "id", { llm: scripted(async () => reply) });
+    const status = async () => ((await db.getSnapshot(id)) as Snapshot).conversation.status;
+    await say("Kalau perlu admin, bilang saja ya kak.");
+    expect(await status()).toBe("ai_active");
+    await say("Baik kak, untuk pengiriman bukti booking akan dibantu oleh tim admin kami ya.");
+    expect(await status()).toBe("handoff_requested");
+  });
+
+  it("two messages at once in rule mode: the loser is told the slot is full, not asked to start over", async () => {
+    const id = await sessionId();
+    const down: ToolLoopGenerator = async () => {
+      // The other message books and commits while this one waits for the model.
+      await db.createBooking(id, { serviceId: "scaling-gigi", date: tomorrow(), time: "08:00", customerName: "Sinta" });
+      throw new llm.LlmUnavailableError(["gemini:timeout"]);
+    };
+    await handleCustomerMessage(id, `Booking scaling gigi ${tomorrow()} jam 08:00 atas nama Andi`, "id", { llm: down });
+    expect((await db.getBookings(id)).bookings.map((b) => b.customerName)).toEqual(["Sinta"]);
+    expect(lastAi((await db.getSnapshot(id)) as Snapshot).body).toContain("sudah penuh");
   });
 
   it("a booking committed before both providers fail is confirmed, not repeated", async () => {
