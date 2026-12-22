@@ -125,9 +125,11 @@ const handlers: Handlers = {
   },
 
   async update_lead_profile(input, ctx) {
+    // Models sometimes pass the service id; the admin should see its name.
+    const service = ctx.services.find((s) => s.id === input.service_interest?.toLowerCase());
     const lead = await db.updateLead(ctx.guestSessionId, {
       name: input.name,
-      interest: input.service_interest,
+      interest: service ? (ctx.lang === "id" ? service.nameId : service.nameEn) : input.service_interest,
       urgency: input.urgency,
       preferredTime: input.preferred_time,
       // A confirmed booking already set the score; a later guess must not lower it.

@@ -155,7 +155,13 @@ function configuredToolModels(): ToolLoopAttempt[] {
   const attempts: ToolLoopAttempt[] = [];
   if (e.GOOGLE_GENERATIVE_AI_API_KEY) {
     const google = createGoogleGenerativeAI({ apiKey: e.GOOGLE_GENERATIVE_AI_API_KEY });
-    attempts.push({ provider: "gemini", modelId: e.GEMINI_MODEL, model: google(e.GEMINI_MODEL) });
+    attempts.push({
+      provider: "gemini",
+      modelId: e.GEMINI_MODEL,
+      model: google(e.GEMINI_MODEL),
+      // With no second provider, one retry per step rides out Gemini's short 503s. Finished tool calls are not repeated.
+      maxRetries: e.GROQ_API_KEY ? 0 : 1,
+    });
   }
   if (e.GROQ_API_KEY) {
     const groq = createGroq({ apiKey: e.GROQ_API_KEY });

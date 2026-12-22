@@ -2,6 +2,8 @@
 
 A customer-service assistant for a fictional clinic (*Klinik Sehat Prima*). It answers price and schedule questions, books a slot in the database, and steps aside the moment a human admin takes over. The left half of the screen is a WhatsApp-style simulator, the right half is the admin dashboard, and both update live.
 
+**Live demo:** https://wa-cs-booking-demo.vercel.app
+
 > Everything here is fictional: clinic, prices, slots, names. The chat is a **web simulator**, not a connection to WhatsApp. What it takes to connect a real number is under [Production upgrade path](#production-upgrade-path).
 
 ## Why a business cares
@@ -64,7 +66,7 @@ src/features/wa-cs/       all domain logic for this demo
   ui/                     split-screen interface, ID/EN texts
 src/app/api/wa/           session, messages, send, bookings, reset, admin/*
 seed/wa-cs/               fictional services and articles
-tests/                    69 tests against a real Postgres
+tests/                    71 tests against a real Postgres
 ```
 
 ## OWASP Top 10 for LLM Applications (2026)
@@ -96,7 +98,7 @@ npm run seed:wa && npm run dev # creates wa_* tables, seeds, starts http://local
 |---|---|---|
 | `DATABASE_URL` | Yes | The demo cannot start a session |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | For AI replies | Groq, or the labelled rule mode |
-| `GROQ_API_KEY` | Fallback | No second provider |
+| `GROQ_API_KEY` | Fallback | No second provider; Gemini gets one retry per step, then rule mode |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | For a public deployment | Rate limit counts per server instance only |
 | Turnstile, Langfuse | Optional | Off |
 
@@ -112,7 +114,7 @@ On Vercel, `vercel-build` runs the seed before the build. `GET /api/health` show
 
 ## Honest trade-offs
 
-- **Live model quality is not measured yet.** The automated tests use scripted models to prove the guards. Run the four prompts with real keys before showing the demo to a client.
+- **Live model checked by hand, not benchmarked.** On 2026-12-22 one pass on the live site with Gemini covered prices, booking, a full slot, haggling, a medical complaint, takeover and an English question. Seven model turns answered correctly in 3 to 15 seconds; one more hit a Gemini 503 and was answered by the rule-based agent. A client build needs a proper question set.
 - **No admin login.** Each visitor plays both customer and admin in their own sandbox. A client build must have staff accounts and roles.
 - **Polling, not websockets.** Updates arrive within about 2 seconds while the page is active and slow down when idle, which keeps serverless and database use low.
 - **Rule mode is limited.** It covers the demo scenarios and simple variations, not free conversation.

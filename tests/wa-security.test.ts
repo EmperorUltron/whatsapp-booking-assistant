@@ -13,7 +13,7 @@ import { handleCustomerMessage } from "@/features/wa-cs/agent";
 import { addDays, jakartaToday } from "@/features/wa-cs/dates";
 import * as db from "@/features/wa-cs/db-queries";
 import { seedWa } from "@/features/wa-cs/seed";
-import { buildToolSet, createToolContext } from "@/features/wa-cs/tools";
+import { buildToolSet, createToolContext, executeTool } from "@/features/wa-cs/tools";
 import { call, freshIp, lastAi, visitor } from "./helpers";
 
 // Wrap the real router in a spy so route-level tests can count LLM invocations.
@@ -380,6 +380,29 @@ describe("(g) consumption limits", () => {
     expect(r.text).toBe("Selesai");
     expect(choices).toEqual(["auto", "auto", "auto", "none"]);
     expect(ctx.events).toHaveLength(3);
+  });
+
+  it("a retried 503 in the middle of a turn does not repeat finished tool calls", async () => {
+    const ctx = createToolContext(await sessionId(), "id", await db.listServices());
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        calls += 1;
+        if (calls === 2) throw new APICallError({ message: "overloaded", url: "https://x", requestBodyValues: {}, statusCode: 503 });
+        return calls === 1 ? toolStep : textStep("Selesai");
+      },
+    });
+    const { runToolLoop } = await vi.importActual<typeof llm>("@/lib/core/llm");
+    const r = await runToolLoop({ system: "s", messages: [{ role: "user", content: "x" }], tools: buildToolSet(ctx), maxToolRounds: 3 }, [{ provider: "gemini", modelId: "mock", model, maxRetries: 1 }]);
+    expect(r).toMatchObject({ provider: "gemini", text: "Selesai" });
+    expect(ctx.events).toHaveLength(1);
+  });
+
+  it("a service id in the lead profile is stored as the service name", async () => {
+    const id = await sessionId();
+    const ctx = createToolContext(id, "id", await db.listServices());
+    await executeTool("update_lead_profile", { service_interest: "scaling-gigi", lead_score: 50 }, ctx);
+    expect((await db.getLead(id)).interest).toBe("Scaling Gigi");
   });
 
   it("Gemini 429 falls back to Groq", async () => {
