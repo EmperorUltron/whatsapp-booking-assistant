@@ -26,7 +26,10 @@ export async function POST(req: NextRequest) {
   if (!features().whatsapp) return plain("Not found", 404);
   const e = env();
   const raw = Buffer.from(await req.arrayBuffer());
-  if (!verifySignature(raw, req.headers.get("x-hub-signature-256"), e.WHATSAPP_APP_SECRET!)) return plain("Invalid signature", 401);
+  if (!verifySignature(raw, req.headers.get("x-hub-signature-256"), e.WHATSAPP_APP_SECRET!)) {
+    console.warn("[whatsapp] webhook refused: signature does not match WHATSAPP_APP_SECRET");
+    return plain("Invalid signature", 401);
+  }
   try {
     let json: unknown;
     try {
@@ -35,6 +38,8 @@ export async function POST(req: NextRequest) {
       return plain("Bad request", 400);
     }
     const { messages, statuses } = parseWebhook(json, e.WHATSAPP_PHONE_NUMBER_ID!);
+    // Counts only: never the text or the number.
+    console.info(`[whatsapp] webhook accepted: ${messages.length} messages, ${statuses.length} statuses`);
     const ingested: Ingested[] = [];
     try {
       for (const m of messages) {
