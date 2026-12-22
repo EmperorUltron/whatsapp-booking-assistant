@@ -38,7 +38,7 @@ flowchart LR
   INJ -->|blocked| REF[Fixed refusal]
   INJ -->|ok| AGENT[Tool-calling agent<br/>max 3 tool rounds]
   AGENT <-->|primary| GEM[Gemini]
-  AGENT <-->|429, timeout, 5xx| GROQ[Groq]
+  AGENT <-->|429, timeout, 5xx| GROQ[Groq, or a second Gemini model]
   AGENT -->|both down or no keys| RULES[Rule-based agent<br/>same tools]
   AGENT & RULES --> TOOLS[5 validated tools]
   TOOLS <-->|transactions, row locks| DB[(Neon Postgres<br/>wa_* tables)]
@@ -98,7 +98,7 @@ npm run seed:wa && npm run dev # creates wa_* tables, seeds, starts http://local
 |---|---|---|
 | `DATABASE_URL` | Yes | The demo cannot start a session |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | For AI replies | Groq, or the labelled rule mode |
-| `GROQ_API_KEY` | Fallback | No second provider; Gemini gets one retry per step, then rule mode |
+| `GROQ_API_KEY` | Second provider | A second Gemini model (`GEMINI_FALLBACK_MODEL`) takes over, then rule mode. It has its own quota but shares Google's outages |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | For a public deployment | Rate limit counts per server instance only |
 | Turnstile, Langfuse | Optional | Off |
 

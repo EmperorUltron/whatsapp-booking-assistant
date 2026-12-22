@@ -150,18 +150,20 @@ export interface ToolLoopAttempt {
   maxRetries?: number;
 }
 
-function configuredToolModels(): ToolLoopAttempt[] {
+/**
+ * Gemini, then one fallback: Groq when its key is set, otherwise a second Gemini
+ * model, which has its own quota and capacity but still depends on Google.
+ * Two attempts at most, so a turn with two timeouts ends within the route's 60 s limit.
+ */
+export function configuredToolModels(): ToolLoopAttempt[] {
   const e = env();
   const attempts: ToolLoopAttempt[] = [];
   if (e.GOOGLE_GENERATIVE_AI_API_KEY) {
     const google = createGoogleGenerativeAI({ apiKey: e.GOOGLE_GENERATIVE_AI_API_KEY });
-    attempts.push({
-      provider: "gemini",
-      modelId: e.GEMINI_MODEL,
-      model: google(e.GEMINI_MODEL),
-      // With no second provider, one retry per step rides out Gemini's short 503s. Finished tool calls are not repeated.
-      maxRetries: e.GROQ_API_KEY ? 0 : 1,
-    });
+    attempts.push({ provider: "gemini", modelId: e.GEMINI_MODEL, model: google(e.GEMINI_MODEL) });
+    if (!e.GROQ_API_KEY) {
+      attempts.push({ provider: "gemini", modelId: e.GEMINI_FALLBACK_MODEL, model: google(e.GEMINI_FALLBACK_MODEL), maxRetries: 1 });
+    }
   }
   if (e.GROQ_API_KEY) {
     const groq = createGroq({ apiKey: e.GROQ_API_KEY });
@@ -171,7 +173,7 @@ function configuredToolModels(): ToolLoopAttempt[] {
 }
 
 /**
- * Bounded tool-calling loop with the same Gemini → Groq fallback.
+ * Bounded tool-calling loop with one fallback (see configuredToolModels).
  * A fallback restarts the turn, so every write tool passed in must be idempotent.
  * `attempts` exists for tests (AI SDK mock models).
  */

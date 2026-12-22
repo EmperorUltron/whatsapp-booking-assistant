@@ -6,6 +6,7 @@ import { POST as resetPOST } from "@/app/api/wa/reset/route";
 import { POST as sendPOST } from "@/app/api/wa/send/route";
 import { GET as messagesGET } from "@/app/api/wa/messages/route";
 import { closePool, query } from "@/lib/core/db";
+import { resetEnvCache } from "@/lib/core/env";
 import * as llm from "@/lib/core/llm";
 import type { ToolLoopGenerator, ToolLoopRequest } from "@/lib/core/llm";
 import { resetMemoryRateLimiter } from "@/lib/core/rate-limit";
@@ -433,6 +434,23 @@ describe("(g) consumption limits", () => {
     const ctx = createToolContext(id, "id", await db.listServices());
     await executeTool("update_lead_profile", { service_interest: "scaling-gigi", lead_score: 50 }, ctx);
     expect((await db.getLead(id)).interest).toBe("Scaling Gigi");
+  });
+
+  it("picks one fallback after Gemini: Groq when its key is set, otherwise a second Gemini model", async () => {
+    const { configuredToolModels } = await vi.importActual<typeof llm>("@/lib/core/llm");
+    const order = (keys: Record<string, string>) => {
+      for (const [k, v] of Object.entries(keys)) vi.stubEnv(k, v);
+      resetEnvCache();
+      const models = configuredToolModels().map((a) => `${a.provider}:${a.modelId}`);
+      vi.unstubAllEnvs();
+      resetEnvCache();
+      return models;
+    };
+    const main = "gemini:gemini-3.5-flash-lite";
+    expect(order({ GOOGLE_GENERATIVE_AI_API_KEY: "g" })).toEqual([main, "gemini:gemini-3.1-flash-lite"]);
+    // Two attempts at most: a third would not fit in the route's 60 s limit.
+    expect(order({ GOOGLE_GENERATIVE_AI_API_KEY: "g", GROQ_API_KEY: "q" })).toEqual([main, "groq:openai/gpt-oss-20b"]);
+    expect(order({ GROQ_API_KEY: "q" })).toEqual(["groq:openai/gpt-oss-20b"]);
   });
 
   it("Gemini 429 falls back to Groq", async () => {

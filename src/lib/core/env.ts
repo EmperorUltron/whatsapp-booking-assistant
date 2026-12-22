@@ -16,6 +16,8 @@ const schema = z.object({
 
   GOOGLE_GENERATIVE_AI_API_KEY: optionalString,
   GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().default("gemini-3.5-flash-lite")),
+  /** Tool-calling fallback while no Groq key is set. */
+  GEMINI_FALLBACK_MODEL: z.preprocess(emptyToUndefined, z.string().default("gemini-3.1-flash-lite")),
   /** Gemini 3.x reasoning depth; "minimal" keeps latency low for grounded extraction. */
   GEMINI_THINKING_LEVEL: z.preprocess(emptyToUndefined, z.enum(["minimal", "low", "medium", "high"]).default("minimal")),
   GEMINI_EMBEDDING_MODEL: z.preprocess(emptyToUndefined, z.string().default("gemini-embedding-001")),

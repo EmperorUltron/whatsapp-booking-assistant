@@ -336,7 +336,7 @@ function TraceTab({ demo, t }: Props) {
   const last = turns[0];
   const locked = demo.snapshot?.conversation.status === "human_active";
   const tr = t.trace;
-  const providerName = (x: TurnView) => (x.provider === "gemini" ? "Gemini" : x.provider === "groq" ? "Groq fallback" : x.mode === "llm" ? x.provider : null);
+  const providerName = (x: TurnView) => (x.provider === "gemini" ? (x.fallbackReason ? "Gemini fallback" : "Gemini") : x.provider === "groq" ? "Groq fallback" : x.mode === "llm" ? x.provider : null);
 
   const stats: [string, string][] = [
     [tr.provider, last ? (providerName(last) ?? tr.modes[last.mode]) : tr.none],
