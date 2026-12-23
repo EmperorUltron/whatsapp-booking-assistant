@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CONTACT } from "@/lib/core/contact";
 
 export const metadata: Metadata = {
   title: "Kebijakan privasi | Demo Klinik Sehat Prima",
@@ -44,6 +45,7 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
           "Untuk menghapus seluruh chat dan booking percobaan sekarang juga, tekan tombol reset di demo.",
         ],
       },
+      { heading: "Kontak", items: [`Pertanyaan soal data di demo ini: ${CONTACT.name}, ${CONTACT.email}.`] },
     ],
   },
   {
@@ -82,6 +84,7 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
           "To delete all chats and trial bookings right away, press the reset button in the demo.",
         ],
       },
+      { heading: "Contact", items: [`Questions about data in this demo: ${CONTACT.name}, ${CONTACT.email}.`] },
     ],
   },
 ];

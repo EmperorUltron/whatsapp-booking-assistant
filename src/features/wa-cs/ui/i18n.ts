@@ -104,6 +104,7 @@ export interface Dict {
     guardLabels: Record<TurnGuard, string>;
     fallback: (r: string) => string;
   };
+  footer: { builtBy: string; sourceCode: string; privacy: string };
   errors: { rateLimited: string; generic: string; offline: string; expired: string; conflict: string; retry: string; loadFailed: string };
 }
 
@@ -228,6 +229,7 @@ export const DICTS: Record<Lang, Dict> = {
       },
       fallback: (r) => `Pindah penyedia: ${r}`,
     },
+    footer: { builtBy: "Dibuat oleh", sourceCode: "Kode sumber", privacy: "Privasi" },
     errors: {
       rateLimited: "Pesannya terlalu cepat. Tunggu sebentar lalu coba lagi.",
       generic: "Ada gangguan. Coba kirim ulang ya.",
@@ -358,6 +360,7 @@ export const DICTS: Record<Lang, Dict> = {
       },
       fallback: (r) => `Switched provider: ${r}`,
     },
+    footer: { builtBy: "Built by", sourceCode: "Source code", privacy: "Privacy" },
     errors: {
       rateLimited: "Too many messages. Wait a moment and try again.",
       generic: "Something went wrong. Please send it again.",

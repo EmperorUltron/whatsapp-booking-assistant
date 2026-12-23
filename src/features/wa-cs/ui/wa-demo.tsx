@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/core/cn";
+import { CONTACT } from "@/lib/core/contact";
 import type { Lang } from "../schema";
 import { AdminPane } from "./admin-pane";
 import { ChatPane } from "./chat-pane";
@@ -13,8 +14,11 @@ import { ClinicMark, StatusPill } from "./shared";
 import { useWaDemo } from "./use-wa-demo";
 import { WhatsAppBar } from "./whatsapp-bar";
 
-export function WaDemo({ turnstileSiteKey }: { turnstileSiteKey?: string }) {
-  const [lang, setLang] = useState<Lang>("id");
+const FOOTER_LINK =
+  "rounded text-brand underline underline-offset-2 hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+
+export function WaDemo({ initialLang = "id", turnstileSiteKey }: { initialLang?: Lang; turnstileSiteKey?: string }) {
+  const [lang, setLang] = useState<Lang>(initialLang);
   const [pane, setPane] = useState<"chat" | "admin">("chat");
   const demo = useWaDemo();
   const t = DICTS[lang];
@@ -95,6 +99,21 @@ export function WaDemo({ turnstileSiteKey }: { turnstileSiteKey?: string }) {
           </div>
         </main>
       )}
+
+      <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-0.5 border-t border-line bg-white px-3 py-1.5 text-xs text-muted">
+        <span>
+          {t.footer.builtBy} {CONTACT.name}
+        </span>
+        <a href={`mailto:${CONTACT.email}`} className={FOOTER_LINK}>
+          {CONTACT.email}
+        </a>
+        <a href={CONTACT.repo} target="_blank" rel="noopener noreferrer" className={FOOTER_LINK}>
+          {t.footer.sourceCode}
+        </a>
+        <a href="/privacy" className={FOOTER_LINK}>
+          {t.footer.privacy}
+        </a>
+      </footer>
     </div>
   );
 }

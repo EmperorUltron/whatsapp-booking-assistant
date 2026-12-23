@@ -2,7 +2,7 @@
 
 A customer-service assistant for a fictional clinic (*Klinik Sehat Prima*). It answers price and schedule questions, books a slot in the database, and steps aside the moment a human admin takes over. The left half of the screen is a WhatsApp-style simulator, the right half is the admin dashboard, and both update live.
 
-**Live demo:** https://wa-cs-booking-demo.vercel.app
+**Live demo:** [English](https://wa-cs-booking-demo.vercel.app/en) · [Indonesian](https://wa-cs-booking-demo.vercel.app) · **Contact:** Daffa Adsya, mdaffaadsyaai@gmail.com
 
 > Everything here is fictional: clinic, prices, slots, names. Visitors use a **web simulator**. The same agent also has a [WhatsApp channel](#whatsapp-channel) on Meta's official Cloud API, switched on by environment variables.
 
