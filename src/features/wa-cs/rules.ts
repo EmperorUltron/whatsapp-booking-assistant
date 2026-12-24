@@ -93,26 +93,28 @@ export function parseTime(input: string): string | null {
   let h = Number(m[1]);
   const min = m[2] || "00";
   const suffix = m[3];
-  if ((suffix === "pm" || suffix === "siang" || suffix === "sore" || suffix === "malam") && h < 11) h += 12;
+  // "jam 11 siang" is 11:00, but 11pm is 23:00.
+  if ((suffix === "siang" && h < 11) || ((suffix === "pm" || suffix === "sore" || suffix === "malam") && h < 12)) h += 12;
+  if (suffix === "am" && h === 12) h = 0;
   if (h > 23 || Number(min) > 59) return null;
   // No business here opens before 07:00, so a bare "jam 3" can only mean 15:00.
   if (!suffix && h >= 1 && h <= 6) h += 12;
   return `${String(h).padStart(2, "0")}:${min}`;
 }
 
-const NAME_STOP = /\b(ada|ya|yah|kak|dong|aja|cheers|untuk|buat|jam|besok|lusa|hari|tanggal|pagi|siang|sore|malam|slot|kosong|mau|bisa|please|for|on|at|tomorrow|is|are|and|from|here|thanks|makasih)\b/i;
+const NAME_STOP = /\b(ada|ya|yah|kak|dong|aja|cheers|untuk|buat|jam|besok|lusa|hari|tanggal|pagi|siang|sore|malam|slot|kosong|mau|bisa|please|for|on|at|tomorrow|is|are|and|from|here|thanks|makasih|but|if|or|unless|only|because|tapi|kalau|kalo|jangan|asal)\b/i;
 
 /**
  * Common replies to "what name?" that are not one, so the question is asked again. The list only
  * saves a step: anything else that might not be a name is read back before it is booked.
  */
 const NOT_A_NAME =
-  /\b(no|not|maybe|later|after|before|skip|christmas|tbc|gajadi|lain|ok|okay|oke|siap|yes|yep|yeah|sure|thanks?|sorry|great|perfect|good|worries|correct|confirm\w*|right|ahead|wait|hang|hold|let|ask|check|change|hello|hi|hey|mate|book|works|need|want|what|why|how|when|which|where|that|the|same|leaking|blocked|tap|drain|toilet|sink|plumber|tidak|gak|berapa|betul|benar|sip|lanjut|bukan|salah|tapi|tanya|tunggu|sebentar|dulu|nanti|suami|istri|terima|kasih|makasih)\b/i;
+  /\b(something|else|another|no|not|maybe|later|after|before|skip|christmas|tbc|gajadi|lain|ok|okay|oke|siap|yes|yep|yeah|sure|thanks?|sorry|great|perfect|good|worries|correct|confirm\w*|right|ahead|wait|hang|hold|let|ask|check|change|hello|hi|hey|mate|book|works|need|want|what|why|how|when|which|where|that|the|same|leaking|blocked|tap|drain|toilet|sink|plumber|tidak|gak|berapa|betul|benar|sip|lanjut|bukan|salah|tapi|tanya|tunggu|sebentar|dulu|nanti|suami|istri|terima|kasih|makasih)\b/i;
 /** "the name is wrong", "namanya bukan Budi": about the name, not the name itself. */
 const ABOUT_THE_NAME = /^(not|wrong|incorrect|a typo|spel(t|led)|keliru|right|correct|fine|good|ok(ay)?|bukan|salah|sudah|udah|benar|betul)\b/i;
 /** The only thing that turns a read-back into a booking: a yes with nothing else in it. */
 const PLAIN_YES =
-  /^\s*(?:(?:yes|yep|yeah|yup|y|ok(?:ay)?|sure|correct|confirm(?:ed)?|right|perfect|great|good|sounds good|looks good|all good|go ahead|book it|please|pls|please do|it is|and book(?: it)?|that(?:'?s| is) (?:right|correct|me|it|fine|my name)|that works|(?:the|that) name(?: is|'?s) (?:right|correct|fine)|nama(?:nya)? (?:sudah |udah )?(?:benar|betul)|👍|ya|yah|iya|oke|boleh|betul|benar|sip|siap|lanjut|thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?:[\s,.!]+|$))+$/i;
+  /^\s*(?:(?:yes|yep|yeah|yup|y|ok(?:ay)?|sure|correct|confirm(?:ed)?|right|perfect|great|good|sounds good|looks good|all good|go ahead|book it(?: in)?|go for it|please|pls|please do|it is|and book(?: it)?|that(?:'?s| is) (?:right|correct|me|it|fine|great|good|perfect|my name)|that works|(?:the|that) name(?: is|'?s) (?:right|correct|fine)|nama(?:nya)? (?:sudah |udah )?(?:benar|betul)|👍|ya|yah|iya|oke|boleh|betul|benar|sip|siap|lanjut|thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?:[\s,.!]+|$))+$/i;
 const ONLY_THANKS = /^\s*(?:(?:thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?:[\s,.!]+|$))+$/i;
 /** The question that reads a name back. Group 1 is the name. */
 const CONFIRM_NAME = /(?:under the name|atas nama) "([^"]+)"/;
@@ -222,6 +224,9 @@ const REQUEST_WORDS =
 function isPlainRequest(text: string, service: Service | null, customer: string | null): boolean {
   if (!service || !INTENT.booking.test(text)) return false;
   const escape = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // "Sam But Not Sure" or "sam pending approval" is more than a name. Two words count only when written as a name.
+  const written = customer ? (text.match(new RegExp(escape(customer), "iu"))?.[0] ?? "") : "";
+  if (written.includes(" ") && !written.split(" ").every((w) => /^\p{Lu}[\p{L}'.-]*$/u.test(w) && (w.length < 2 || w !== w.toUpperCase()))) return false;
   let rest = text.replace(/\?/g, ".");
   if (customer) rest = rest.replace(new RegExp(`(?:\\b(?:atas nama|a\\.n\\.?|an\\.?|nama saya|namaku|namanya|under(?: the name)?(?: of)?|(?:(?:my|the) )?name(?:'s| is))\\s*:?\\s+)${escape(customer)}(?![\\p{L}'-])`, "iu"), " ");
   for (const key of [service.nameEn, service.nameId, ...service.aliases].sort((a, b) => b.length - a.length)) rest = rest.replace(new RegExp(`(?<!\\p{L})${escape(key)}(?!\\p{L})`, "giu"), " ");
@@ -234,15 +239,36 @@ function isPlainRequest(text: string, service: Service | null, customer: string 
 
 /** A time in digits. Hours without "am" or "jam" need `hourAfter`, which knows what a house number looks like. */
 const CLOCK = /\b(?:jam|pukul|pkl)\s*\d{1,2}(?:[.:]\d{2})?(?:\s*(?:pagi|siang|sore|malam|am|pm)\b)?|\b\d{1,2}[.:]\d{2}(?:\s*(?:am|pm)\b)?(?!\d)|\b\d{1,2}\s*(?:am|pm)\b/gi;
-const HOUR_IN_LIST = hourAfter("at|or|and|to|for|in|do|make|make it|book|the|atau|dan|ke", "gi");
+const HOUR_IN_LIST = hourAfter("at|about|or|and|to|for|in|do|make|make it|book|the|atau|dan|ke", "gi");
 /** Where a new thought starts, so that "I can't make 7am can you book 11" is a no and a request. */
 const CLAUSE =
-  /[,;!?\n]+|\.(?!\d)|\s+[-–]\s+|(?=\b(?:can (?:you|i|we)|could (?:you|i|we)|please|instead of|rather than|except|other than|apart from|not (?:at |the |jam )?\d|tapi|selain|kecuali)\b)|(?<!\b(?:anything|any ?time|all|everything) )(?=\bbut\b)|(?<!(?:n'?t|cannot|not|never|to|you|i|we|a|the|my|jangan|gak|nggak|tidak|mau|bisa) )(?=\bbook(?:ing)?\b)/i;
+  /[,;!?\n]+|\.(?!\d)|\s+[-–]\s+|(?=\b(?:can (?:you|i|we)|could (?:you|i|we)|please|instead of|rather than|except|other than|apart from|not (?:at |the |jam )?\d|so|because|cause|cos|since|as (?:i|we|my|the|it|that)|if|and|tapi|selain|kecuali|karena|soalnya|jadi|makanya|kalau)\b)|(?<!\b(?:anything|any ?time|all|everything) )(?=\bbut\b)|(?<!(?:n'?t|cannot|not|never|to|you|i|we|a|the|my|jangan|gak|nggak|tidak|mau|bisa) )(?=\bbook(?:ing)?\b)/i;
 const NO =
-  /\b(?:(?:ca|wo|do|does|did|is|are|would|could)n'?t|cannot|not|never|no (?:good|way|to)|unable|unavailable|impossible|except|(?:anything|any ?time|all|everything) but|instead of|rather than|other than|apart from|skip|avoid|too (?:\w+ )?(?:early|late|soon)|busy|working|clash\w*|conflict\w*|hard|tough|difficult|tricky|bad|worst|awkward|gak|nggak|ga|tidak|bukan|jangan|selain|kecuali|sibuk|bentrok|susah|terlalu|ke(?:pagi|siang|sore|malam)an)\b/i;
+  /\b(?:(?:ca|wo|do|does|did|is|are|would|could)n'?t|cannot|not|never|no (?:good|way|to)|unable|unavailable|impossible|except|(?:anything|any ?time|all|everything) but|instead of|rather than|other than|apart from|skip|avoid|too (?:\w+ )?(?:early|late|soon)|busy|working|clash\w*|conflict\w*|hard|tough|difficult|tricky|bad|worst|awkward|e?ngga?k?|gak?|gk|tidak|bukan|jangan|selain|kecuali|sibuk|bentrok|susah|terlalu|ke(?:pagi|siang|sore|malam)an)\b/i;
 /** "Why not 7am?", "I'm not home before 11am" and "jam 10 bisa gak?" are not a no to that time. */
 const NOT_A_NO =
-  /\b(?:why not|if not|don'?t mind|not (?:sure|yet|urgent|bad)|(?:n'?t|not)(?: [a-z]+){0,4} (?:before|until|till|after|earlier|later)|(?:bisa|ada|boleh|kosong) (?:gak|nggak|ga|tidak)|(?:gak|nggak|ga|tidak) (?:masalah|apa))\b|n'?t(?: [a-z]+){0,4} (?:before|until|till|after)\b/gi;
+  /\b(?:why not|if not|(?:why )?can'?t (?:you|we)|why can'?t i|don'?t mind|not (?:sure|yet|urgent|bad)|(?:n'?t|not)(?: [a-z]+){0,4} (?:before|until|till|after|earlier|later)|(?:bisa|ada|boleh|kosong|available)(?: [a-z\d.]+){0,3} (?:e?ngga?k?|gak?|gk|tidak)(?! (?:bisa|mau|cocok|ada|jadi))|(?:e?ngga?k?|gak?|gk|tidak) (?:masalah|apa))\b|\b(?:e?ngga?k?|gak?|gk|tidak)(?=(?: (?:kak|ya|min|dok|mas|mbak|sih|nih))*\s*$)|n'?t(?: [a-z]+){0,4} (?:before|until|till|after)\b/gi;
+
+/** The parts of a message, each with whether it turns something down. */
+function clauses(text: string, aboutService: (clause: string) => boolean): { said: string; no: boolean }[] {
+  const parts: { said: string; no: boolean }[] = [];
+  for (const clause of text.split(CLAUSE)) {
+    const readable = clause.replace(NOT_A_NO, (m) => " ".repeat(m.length));
+    const found = readable.match(NO);
+    // "The toilet does not flush, 1pm" is a no about the toilet.
+    const no = found !== null && !(aboutService(clause) && !/\b(?:do|make|not)\b.{0,12}\d/i.test(clause));
+    const end = (found?.index ?? 0) + (found?.[0].length ?? 0);
+    if (no && clause.slice(0, found.index).search(CLOCK) >= 0) {
+      // "7am is too early 11am is better": the no is about the time before it.
+      parts.push({ said: clause.slice(0, end), no: true }, { said: clause.slice(end), no: false });
+    } else {
+      // "I can't do 7am and 11am": a time on its own after "and" or "or" follows the clause before it.
+      const alone = /^\s*(?:and|or|atau|dan)\b/i.test(clause) && clause.replace(CLOCK, "").replace(/\b(?:and|or|atau|dan|at|\d{1,2})\b/gi, "").trim() === "";
+      parts.push({ said: clause, no: no || (alone && (parts.at(-1)?.no ?? false)) });
+    }
+  }
+  return parts;
+}
 
 /**
  * The times in a message, split into those the customer turns down and the rest. Reading a no is
@@ -252,15 +278,13 @@ function readTimes(text: string, answersTime: boolean, aboutService: (clause: st
   const wanted = new Set<string>();
   const refused = new Set<string>();
   const inList = text.search(CLOCK) >= 0 || BARE_HOUR.test(text.toLowerCase());
-  for (const clause of text.split(CLAUSE)) {
-    // "The toilet does not flush, 1pm" is a no about the toilet.
-    const no = NO.test(clause.replace(NOT_A_NO, " ")) && !(aboutService(clause) && !/\b(?:do|make|not)\b.{0,12}\d/i.test(clause));
-    const said = [...(clause.match(CLOCK) ?? [])];
-    const rest = clause.replace(CLOCK, " ");
+  for (const { said, no } of clauses(text, aboutService)) {
+    const times = [...(said.match(CLOCK) ?? [])];
+    const rest = said.replace(CLOCK, " ");
     // "11 please" and "7 is too early" hold a time only as the answer to a question about the booking.
-    if (answersTime && (no || PLAIN_PICK.test(clause))) said.push(...[...rest.matchAll(ANY_HOUR)].map((m) => `at ${m[1]}`));
-    else for (const m of rest.matchAll(inList || answersTime ? HOUR_IN_LIST : hourAfter("at", "gi"))) said.push(`at ${m[1]}`);
-    for (const t of said) {
+    if (answersTime && (no || PLAIN_PICK.test(said))) times.push(...[...rest.matchAll(ANY_HOUR)].map((m) => `at ${m[1]}`));
+    else for (const m of rest.matchAll(inList || answersTime ? HOUR_IN_LIST : hourAfter("at", "gi"))) times.push(`at ${m[1]}`);
+    for (const t of times) {
       const time = parseTime(t);
       if (time) (no ? refused : wanted).add(time);
     }
@@ -308,7 +332,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     return services.find((s) => s.id === hint?.serviceId) ?? findService(message, services);
   };
   const answersTime = /(which one|pilih (jam|yang)|what name should i put|atas nama|under the name ")/i.test(input.lastReply ?? "");
-  const { wanted, refused } = readTimes(text, answersTime, (clause) => serviceIn(clause) !== null);
+  const aboutService = (clause: string) => serviceIn(clause) !== null;
+  const { wanted, refused } = readTimes(text, answersTime, aboutService);
   const wantedTime = wanted.length === 1 ? wanted[0]! : null;
   const namesTime = wanted.length + refused.length > 0;
   const article = (topic: Topic) => articleBody(playbook.articles[topic]);
@@ -398,7 +423,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
 
   async function bookingFlow(): Promise<string> {
     const service = pick(serviceIn);
-    const date = pick((m) => parseDate(m, today));
+    // "I can't make tomorrow, what about Saturday" asks for Saturday.
+    const date = pick((m) => parseDate(clauses(m, aboutService).map((c) => (c.no ? "" : c.said)).join(", "), today) ?? parseDate(m, today));
     // A time or part of the day only counts from the message that also set or followed the date.
     // The question about the name states the time. An older message may hold one the customer has since refused.
     const time = wantedTime ?? (askedForName && !namesTime ? parseTime(input.lastReply ?? "") : null);
