@@ -1,0 +1,15 @@
+# Technical decisions
+
+**2026-12-24: one agent, several businesses.** The clinic's rules were spread over the prompt, the guard and the rule-based agent. They now live in `businesses.ts` and `playbooks.ts`, so a second business reuses the lock, booking and checks instead of copying them.
+
+**2026-12-24: a plumber as the Australian example.** Fixed-price call-outs and after-hours enquiries fit the booking flow. A clinic would also bring Australian health privacy rules into every sales conversation.
+
+**2026-12-24: the business is stored with the session.** The page picks one of the visitor's own cookies through a header, but the catalog, calendar and wording follow the session row. A wrong header therefore cannot open another business's data.
+
+**2026-12-24: one cookie per business.** Both examples can be open in two tabs. With one shared cookie, opening the second would replace the first.
+
+**2026-12-24: `price_idr` keeps its name and holds whole units of the business's currency.** Renaming the column would break the deployment that is still running during a release, and make a rollback fail. The code calls it `price`, and the model sees `price_idr` or `price_aud`.
+
+**2026-12-24: the seed runs after the build on Vercel.** A failed build then leaves the live database untouched.
+
+**2026-12-24: urgent jobs get fixed text.** A gas smell or burst pipe is matched by word lists and answered with checked instructions, because a wrong sentence from a model could hurt someone. The gas steps follow [Jemena](https://www.jemena.com.au/gas/safety/) and [NSW Government](https://www.nsw.gov.au/legal-and-justice/consumer-rights-and-protection/safety/gas-safety-requirements-and-consumer-rights) advice.
