@@ -187,18 +187,18 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
     emergencies: [
       {
         pattern:
-          /\b(on|caught|catching) fire\b|\b(there's|there is|is) (a |an )?(big |small |electrical |house )?fire\b(?!place)|(?<!\b(gas|wood|log|open) )\bfire (started|broke out|in (the|my|our))\b|\b(house|kitchen|laundry|garage|roof|heater|unit|system|cooktop|stove|oven|outlet|power ?point|switch\w*|wall|wiring)\b[^.?!\n]{0,12}\b(is|started|starts|it's) (smoking|burning)\b|\b(house|kitchen|laundry|garage|bathroom|roof|electrical|electric) fire\b(?! (last|\w+ years? ago))|^\s*fire\b(?!place)|(?<!\b(not|don't|no|you|he|she|they|we|i|allowed to|wants? to|likes? to) )\bsmoke\b(?! (alarm|detector|test))|(?<!\bpilot )\bflames?\b(?! (is |has |keeps? |just )?(going|goes|gone|went|blowing) out\b| (is )?out\b(?! of)| won't)|\bexplosion\b|\b(heater|unit|system|gas|cylinder|bottle|oven|stove|cooktop|dishwasher|power ?point)\b[^.?!\n]{0,15}\b(explod\w*|blew up)\b|\bburning (smell|odou?r)\b|\bsmell\w*[^.?!\n]{0,15}\bburn(ing|t)\b|\bflames? (coming|shooting|everywhere)\b/i,
+          /\b(on|caught|catching) fire\b|\b(there's|there is|is) (a |an )?(big |small |electrical |house )?fire\b(?!place)|(?<!\b(gas|wood|log|open) )\bfire (started|broke out|in (the|my|our))\b|\b(house|kitchen|laundry|garage|roof|heater|unit|system|cooktop|stove|oven|outlet|power ?point|switch\w*|wall|wiring)\b[^.?!\n]{0,12}\b(is|started|starts|it's) (smoking|burning)\b|\b(house|kitchen|laundry|garage|bathroom|roof|electrical|electric) fire\b(?! (last|\w+ years? ago))|^\s*fire\b(?!place)|(?<!\b(not|don't|no|you|he|she|they|we|i|allowed to|wants? to|likes? to) )\bsmoke\b(?! (alarm|detector|test))|(?<!\bpilot )\bflames?\b(?! (is |has |keeps? |just )?(going |goes |gone |went |blowing )?out\b(?! (of|the|from))| won't (stay|light))|\bexplosion\b|(?<!\b(bills?|pipes?|hoses?|taps?|valves?)\b[^.?!\n]{0,20})\b(explod\w*|blew up)\b|\balight\b|\bburning (smell|odou?r)\b|\bsmell\w*[^.?!\n]{0,15}\bburn(ing|t)\b|\bflames? (coming|shooting|everywhere)\b/i,
         reply: { en: "Get everyone out now, stay out, and call Triple Zero (000) from outside. I've also flagged this chat to our team." },
       },
       {
         pattern: new RegExp(
           [
             near(GAS, String.raw`smel(l|t)\w*|odou?rs?|stinks?|reeks?|whiff|leak\w*|hiss\w*|escap\w*|fumes?`, 30),
-            near(String.raw`(${GAS}) (pipe|line|main|meter|hose|bottle|cylinder)s?`, String.raw`hit|cut|struck|damaged|nicked|drilled|punctured|snapped|cracked|ruptured|severed|broke\w*|burst`, 25),
+            near(String.raw`(${GAS}) (pipe|line|main|meter|hose|bottle|cylinder)s?`, String.raw`hit|cut|struck|damaged|nicked|drilled|punctured|snapped|cracked|ruptured|severed|broke\w*|burst|explod\w*|blew`, 25),
             String.raw`\b(can't|cannot|couldn't|won't|unable to)\b${gap(12)}\b(turn|shut|switch)\w*\b${gap(20)}\bgas\b|\bgas\b${gap(20)}\bwon't (turn|shut|switch) off\b`,
             String.raw`\bgas( is| was|'s)? (coming|pouring|blowing|filling|everywhere)\b|\bfull of gas\b`,
             near("gas|pipe|meter|heater|cooktop|stove|bottle", String.raw`hiss\w*`, 40),
-            near("gas|heater|cooktop|stove", String.raw`dizz\w*|headaches?|head (hurts|aches)|nause\w*|sick(?! of\b)|vomit\w*|drowsy|light-?headed`, 40),
+            near("gas|heater|cooktop|stove", String.raw`dizz\w*|headaches?|head (hurts|aches)|nause\w*|sick(?! of\b)|ill|vomit\w*|drowsy|light-?headed`, 40),
             String.raw`\bgassy\b|\brotten eggs?\b|\bcarbon monoxide\b|\bco (alarm|detector)\b`,
           ].join("|"),
           "i",
@@ -223,7 +223,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
       },
       {
         pattern:
-          /\b(unconscious|unresponsive|passed out|fainted|badly burn(t|ed)|burn(t|ed) (\w+ ){1,3}badly|heart attack|chest pains?|scalded|bleeding (badly|heavily|a lot)|heavy bleeding)\b|\b(not|isn't|aren't|stopped|barely) breathing\b|\b(can't|cannot|can not|couldn't|trouble|struggling to|hard to) breath(e|ing)\b|\b(he|she|they|someone|husband|wife|partner|mum|mother|dad|father|son|daughter|kid|child|baby|brother|sister|nan|pop|grand\w+|friend|(flat|house|room)?mate|neighbour|tenant)( has|'s| just)* collapsed\b|\b(he|she)('s| is) not responding\b|(?<!\bi )\b(won't|not) (wake|waking) up\b/i,
+          /\b(unconscious|unresponsive|passed out|fainted|badly burn(t|ed)|burn(t|ed) badly|burn(t|ed) (\w+ ){1,3}badly|heart attack|chest pains?|scalded|bleeding (badly|heavily|a lot)|heavy bleeding)\b|\b(not|isn't|aren't|stopped|barely) breathing\b|\b(can't|cannot|can not|couldn't|trouble|struggling to|hard to) breath(e|ing)\b|\b(he|she|they|someone|husband|wife|partner|mum|mother|dad|father|son|daughter|kid|child|baby|brother|sister|nan|pop|grand\w+|friend|(flat|house|room)?mate|neighbour|tenant)( has|'s| just)* collapsed\b|\b(he|she)('s| is) not responding\b|(?<!\bi )\b(won't|not) (wake|waking) up\b/i,
         reply: { en: "Please call Triple Zero (000) now and follow what the operator tells you. I've also flagged this chat to our team." },
       },
     ],

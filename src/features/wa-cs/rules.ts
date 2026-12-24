@@ -103,10 +103,12 @@ const NAME_STOP = /\b(ada|ya|yah|kak|dong|aja|cheers|untuk|buat|jam|besok|lusa|h
  * saves a step: anything else that might not be a name is read back before it is booked.
  */
 const NOT_A_NAME =
-  /\b(no|not|ok|okay|oke|siap|yes|yep|yeah|sure|thanks?|sorry|great|perfect|good|worries|correct|confirm\w*|right|ahead|wait|hang|hold|let|ask|check|change|hello|hi|hey|mate|book|works|need|want|what|why|how|when|which|where|that|the|same|leaking|blocked|tap|drain|toilet|sink|plumber|tidak|gak|berapa|betul|benar|sip|lanjut|bukan|salah|tapi|tanya|tunggu|sebentar|dulu|nanti|suami|istri)\b/i;
+  /\b(no|not|ok|okay|oke|siap|yes|yep|yeah|sure|thanks?|sorry|great|perfect|good|worries|correct|confirm\w*|right|ahead|wait|hang|hold|let|ask|check|change|hello|hi|hey|mate|book|works|need|want|what|why|how|when|which|where|that|the|same|leaking|blocked|tap|drain|toilet|sink|plumber|tidak|gak|berapa|betul|benar|sip|lanjut|bukan|salah|tapi|tanya|tunggu|sebentar|dulu|nanti|suami|istri|terima|kasih|makasih)\b/i;
+/** "the name is wrong", "namanya bukan Budi": about the name, not the name itself. */
+const ABOUT_THE_NAME = /^(not|wrong|right|correct|fine|good|ok(ay)?|bukan|salah|sudah|udah|benar|betul)\b/i;
 /** The only thing that turns a read-back into a booking: a yes with nothing else in it. */
 const PLAIN_YES =
-  /^\s*(?:(?:yes|yep|yeah|yup|y|ok(?:ay)?|sure|correct|confirm(?:ed)?|right|perfect|great|good|sounds good|looks good|all good|go ahead|book it|please|please do|that'?s (?:right|correct|me|it|fine)|ya|yah|iya|oke|boleh|betul|benar|sip|siap|lanjut|thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?:[\s,.!]+|$))+$/i;
+  /^\s*(?:(?:yes|yep|yeah|yup|y|ok(?:ay)?|sure|correct|confirm(?:ed)?|right|perfect|great|good|sounds good|looks good|all good|go ahead|book it|please|please do|that(?:'?s| is) (?:right|correct|me|it|fine|my name)|that works|(?:the|that) name(?: is|'?s) (?:right|correct|fine)|nama(?:nya)? (?:sudah |udah )?(?:benar|betul)|👍|ya|yah|iya|oke|boleh|betul|benar|sip|siap|lanjut|thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?:[\s,.!]+|$))+$/i;
 const ONLY_THANKS = /^\s*(?:(?:thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?:[\s,.!]+|$))+$/i;
 /** The question that reads a name back. Group 1 is the name. */
 const CONFIRM_NAME = /(?:under the name|atas nama) "([^"]+)"/;
@@ -141,7 +143,7 @@ export function parseName(input: string, askedForName = false, lang: Lang = "en"
   if (!raw) return null;
   const stop = raw.search(stops);
   const name = (stop > 0 ? raw.slice(0, stop) : stop === 0 ? "" : raw).trim().split(/\s+/).slice(0, 4).join(" ");
-  if (!personName.safeParse(name).success) return null;
+  if (ABOUT_THE_NAME.test(name) || !personName.safeParse(name).success) return null;
   return name.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 }
 
@@ -191,6 +193,8 @@ const BOOKING_QUESTION =
 const YES = /^\s*(ya|iya|boleh|mau|yes|yep|yeah|yup|sure|ok(ay)?|please)\b/i;
 const YES_ONLY = /^\s*(ya|iya|yes|yep|yeah|yup|sure|ok(ay)?|no|nope|tidak|please|yes please)\s*[.!]*$/i;
 /** "ok thanks", "sure, I'll think about it": polite, but not a yes to booking. */
+/** The customer wants to wait or has a condition: read back whatever they gave, never book it. */
+const HOLD = /\b(but|wait|hang on|hold on|(don't|do not) (book|confirm)|not yet|check with|ask my|think about|tapi|tunggu|jangan|belum|tanya|pikir\w*|(gak|nggak|tidak|ga) jadi)\b/i;
 const PAST = /\b(had|was|were|did|didn't|showed|fixed on)\b/i;
 const NOT_YET = /^\s*(ok(ay)?|ya|iya)\b.*\b(thanks|thank you|cheers|ta|makasih|terima ?kasih)\b|\b(think about it|not sure|changed my mind|never ?mind|nah|check with|forget (it|about it)|leave it|too (expensive|much)|another time|hold on|(doesn't|don't) matter|^stop|ga usah|lain kali|kemahalan|let you know|get back to you|don't|do not|no need|not (now|yet)|maybe later|kabari|pikir\w*|nanti (dulu|saja|aja)|jangan|nggak|gak|tidak(?! masalah)|belum)\b/i;
 const ASK_NAME = { id: "atas nama siapa", en: "what name should I put" };
@@ -261,12 +265,14 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const answersBooking = askedForName || saysYes || parseTime(text) !== null || parseDate(text, today) !== null || serviceIn(text) !== null;
 
   const answered = askedForName && !parseDate(text, today) ? parseName(text, true, lang) : null;
-  const confirmed = readBack !== null && PLAIN_YES.test(text) && !ONLY_THANKS.test(text);
+  const held = HOLD.test(text) || (askedForName && NOT_YET.test(text));
+  const repeatsName = readBack !== null && answered === readBack && !held && !/^\s*(no|nope|nah|bukan|salah)\b/i.test(text);
+  const confirmed = readBack !== null && ((PLAIN_YES.test(text) && !ONLY_THANKS.test(text)) || repeatsName);
   // A name that is also a service ("Hot Water") is never clear.
-  const clearName = confirmed ? readBack : answered && isClearlyName(text, answered, lang) && !serviceIn(answered) ? answered : null;
+  const clearName = confirmed ? readBack : answered && !held && isClearlyName(text, answered, lang) && !serviceIn(answered) ? answered : null;
   const unclearName = clearName ? null : answered;
   // "no thanks" or "let me think about it" instead of a name: nothing is booked.
-  if (askedForName && !clearName && (NOT_YET.test(text) || (!answered && (has(text, INTENT.thanks) || /^\s*(no|nope)\b/i.test(text)))))
+  if (askedForName && !clearName && (NOT_YET.test(text) || (!answered && (has(text, INTENT.thanks) || (/^\s*(no|nope)\b/i.test(text) && !/\bnam[ae]/i.test(text))))))
     return id ? "Baik kak, belum ada yang dibooking ya. Kabari saja kalau sudah siap." : "No worries, nothing is booked yet. Just message us when you're ready.";
 
   if (bookingNow || (bookingOpen && answersBooking && !isQuestion)) {
@@ -342,7 +348,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     if (date <= today || date > addDays(today, BOOKING_DAYS)) return `${article("booking")} ${id ? "Mau pilih tanggal lain, kak?" : "Would another date work?"}`;
 
     const day = formatDate(date, lang);
-    if (time && customer) {
+    if (time && customer && (confirmed || !held)) {
       const r = await executeTool("create_booking", { service_id: service.id, date, time, customer_name: customer }, ctx);
       if (r.ok) {
         const code = String(r.booking_code);
@@ -366,10 +372,11 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     if (time) {
       if (free.includes(time) && inPeriod(time, period)) {
         ctx.offer = null;
-        if (unclearName)
+        const toConfirm = unclearName ?? customer;
+        if (toConfirm)
           return id
-            ? `Saya cek dulu ya kak: ${name(service)}, ${day} jam ${clock(time)}, atas nama "${unclearName}"? Balas "ya" untuk booking, atau kirim nama yang benar.`
-            : `Just checking: ${name(service)}, ${day} at ${clock(time)}, under the name "${unclearName}"? Reply yes to book, or send me the right name.`;
+            ? `Saya cek dulu ya kak: ${name(service)}, ${day} jam ${clock(time)}, atas nama "${toConfirm}"? Balas "ya" untuk booking, atau kirim nama yang benar.`
+            : `Just checking: ${name(service)}, ${day} at ${clock(time)}, under the name "${toConfirm}"? Reply yes to book, or send me the right name.`;
         return id ? `Jam ${clock(time)} masih kosong kak. Booking-nya ${ASK_NAME.id} ya?` : `${clock(time)} is free. ${ASK_NAME.en.replace(/^w/, "W")} on the booking?`;
       }
       return id
