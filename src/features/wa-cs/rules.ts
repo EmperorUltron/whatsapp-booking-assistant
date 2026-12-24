@@ -208,9 +208,13 @@ const YES_ONLY = /^\s*(ya|iya|yes|yep|yeah|yup|sure|ok(ay)?|no|nope|tidak|please
 const HOLD = /\b(might|won't|haven't|if|whether|do i need|i have an?|my booking|still|kalau|but|wait|hang on|hold|later|not sure|let you know|not yet|check with|ask my|think\w* (about|of)|tapi|tunggu|jangan|belum|tanya|pikir\w*|(gak|nggak|tidak|ga) jadi)\b/i;
 /** "11am please", "I'll take 11am", "jam 10 aja kak": a time and nothing that could be a question or a doubt. */
 const PLAIN_PICK =
-  /^\s*(?:(?:(?:jam|pukul|pkl|at)?\s*\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|pagi|siang|sore|malam|o'?clock)?|yes|yep|yeah|yup|ok(?:ay)?|sure|great|perfect|i'?ll (?:take|have|do|go (?:with|for))|let'?s (?:do|go with)|can i (?:have|get|do|take)|the|one|slot|on|for|works(?: for me)?|is (?:fine|good|great|perfect|ok(?:ay)?)|sounds good|tomorrow|besok|lusa|(?:mon|tues|wednes|thurs|fri|satur|sun)day|senin|selasa|rabu|kamis|jum'?at|sabtu|minggu|morning|afternoon|arvo|ya|iya|oke|boleh|saya|mau|pilih|ambil|yang|aja|saja|deh|hari|please|pls|thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?=[\s,.!]|$)[\s,.!]*)+$/i;
-const REJECTS_TIME =
-  /\b(too (early|late)|(doesn't|does not|don't|won't|can't|cannot) (\w+ )?(suit|work|do|make)|can't|not|busy|neither|clash\w*|(gak|nggak|ga|tidak) bisa|kepagian|kesiangan|kesorean|kemalaman)\b/i;
+  /^\s*(?:(?:(?:(?:jam|pukul|pkl|at) ?)?\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|pagi|siang|sore|malam|o'?clock))?|yes|yep|yeah|yup|ok(?:ay)?|sure|great|perfect|i'?ll (?:take|have|do|go (?:with|for))|let'?s (?:do|go with)|can i (?:have|get|do|take)|the|one|slot|on|for|works(?: for me)?|is (?:fine|good|great|better|perfect|ok(?:ay)?)|sounds good|tomorrow|besok|lusa|(?:mon|tues|wednes|thurs|fri|satur|sun)day|senin|selasa|rabu|kamis|jum'?at|sabtu|minggu|morning|afternoon|arvo|ya|iya|oke|boleh|saya|mau|pilih|ambil|yang|aja|saja|deh|hari|please|pls|thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?=[\s,!]|\.(?!\d)|$)[\s,.!]*)+$/i;
+const CLOCK = "\\d{1,2}(?:[:.]\\d{2})?(?: ?(?:am|pm|pagi|siang|sore|malam))?";
+/** A no about the time itself, "7am is too early" or "not 7am", and not "hot water is not working, 1pm please". */
+const REJECTS_TIME = new RegExp(
+  `\\b${CLOCK} (?:(?:is|'?s) )?(?:a bit |way )?(?:too (?:early|late)|no good|clash\\w*|(?:doesn't|does not|won't|will not|isn't|is not) (?:\\w+ )?(?:suit|work|do|good|ok)|(?:gak|nggak|ga|tidak) bisa|ke(?:pagi|siang|sore|malam)an)\\b|\\b(?:can't|cannot|can not) (?:do|make) (?:jam |at )?${CLOCK}\\b|\\b(?:not|busy at|bukan) (?:at |jam )?${CLOCK}\\b`,
+  "i",
+);
 const PAST = /\b(had|was|were|did|didn't|showed|fixed on)\b/i;
 /** "ok thanks", "sure, I'll think about it": polite, but not a yes to booking. */
 const NOT_YET = /^\s*(ok(ay)?|ya|iya)\b.*\b(thanks|thank you|cheers|ta|makasih|terima ?kasih)\b|\b(think about it|not sure|changed my mind|never ?mind|nah|check with|forget (it|about it)|leave it|too (expensive|much)|another time|hold on|(doesn't|don't) matter|^stop|ga usah|lain kali|kemahalan|let you know|get back to you|don't|do not|no need|not (now|yet)|maybe later|kabari|pikir\w*|nanti (dulu|saja|aja)|jangan|nggak|gak|tidak(?! masalah)|belum)\b/i;
@@ -342,9 +346,10 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     const service = pick(serviceIn);
     const date = pick((m) => parseDate(m, today));
     // A time or part of the day only counts from the message that also set or followed the date.
-    const rejected = !askedForName && REJECTS_TIME.test(text) ? parseTime(text) : null;
-    const time = rejected ? null : (parseTime(text) ?? (askedForName ? pick(parseTime) : null));
-    const period = time ? null : pick(parsePeriod);
+    const rejected = !askedForName && !asksBooking(text) && REJECTS_TIME.test(text) ? parseTime(text) : null;
+    // The question about the name states the time. An older message may hold one the customer has since refused.
+    const time = rejected ? null : (parseTime(text) ?? (askedForName ? parseTime(input.lastReply ?? "") : null));
+    const period = time || rejected ? null : pick(parsePeriod);
     const customer = askedForName ? clearName : (pick((m) => parseName(m, false, lang)) ?? input.knownName);
 
     if (service || customer || date) {
@@ -393,7 +398,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     if (time) {
       if (free.includes(time) && inPeriod(time, period)) {
         ctx.offer = null;
-        const toConfirm = customer ?? answered;
+        const toConfirm = customer ?? answered ?? (PLAIN_PICK.test(text) ? readBack : null);
         if (toConfirm)
           return id
             ? `Saya cek dulu ya kak: ${name(service)}, ${day} jam ${clock(time)}, atas nama "${toConfirm}"? Balas "ya" untuk booking, atau kirim nama yang benar.`
@@ -404,7 +409,10 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
         ? `Maaf kak, jam ${clock(time)} tidak tersedia. Yang masih kosong ${day}: ${free.map(clock).join(", ") || "tidak ada"}. Mau pilih yang mana?`
         : `Sorry, ${clock(time)} is not available. Still free on ${day}: ${free.map(clock).join(", ") || "none"}. Which one would you like?`;
     }
-    const times = (free.length ? free : others).filter((t) => t !== rejected);
+    const listed = free.length ? free : others;
+    const kept = listed.filter((t) => t !== rejected);
+    const times = kept.length ? kept : listed;
+    if (rejected && ctx.offer) ctx.offer.times = times;
     if (times.length === 0) return id ? `Maaf kak, ${day} sudah penuh. Mau coba hari lain?` : `Sorry, ${day} is fully booked. Would another day work?`;
     const hello = customer ? (id ? `Ada kak ${customer}! ` : `Yes, ${customer}! `) : "";
     return id
