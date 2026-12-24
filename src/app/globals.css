@@ -68,6 +68,11 @@ body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' fill='none' stroke='%23b9a88f' stroke-opacity='.34' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 24c4-4 9-2 12 0 3-2 8-4 12 0 5 5 1 12 0 17-1 6-2 11-5 11s-3-9-7-9-4 9-7 9-4-5-5-11c-1-5-5-12 0-17z'/%3E%3Cpath d='M108 20h10v10h10v10h-10v10h-10V40H98V30h10z'/%3E%3Crect x='18' y='100' width='44' height='18' rx='9' transform='rotate(-28 40 109)'/%3E%3Cpath d='m36 101 8 16'/%3E%3Cpath d='M112 86c7 9 11 15 11 21a11 11 0 0 1-22 0c0-6 4-12 11-21z'/%3E%3Cpath d='M66 160c-10-7-14-11-14-17 0-8 10-10 14-3 4-7 14-5 14 3 0 6-4 10-14 17z'/%3E%3Cpath d='M126 146h10l4-9 6 18 4-9h10'/%3E%3Ccircle cx='76' cy='70' r='6'/%3E%3Cpath d='M156 66v12M150 72h12'/%3E%3C/svg%3E");
 }
 
+/* The plumber's wallpaper: tap, drop, spanner, pipe bend, nut. */
+[data-business="plumber-au"] .wa-wall {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' fill='none' stroke='%23b9a88f' stroke-opacity='.34' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 30h22a12 12 0 0 1 12 12v6H44v-5a4 4 0 0 0-4-4H20zM30 30v-8M23 22h14'/%3E%3Cpath d='M112 20c7 9 11 15 11 21a11 11 0 0 1-22 0c0-6 4-12 11-21z'/%3E%3Cpath d='M22 128l26-26a10 10 0 0 1 13-13l-7 7 6 6 7-7a10 10 0 0 1-13 13l-26 26a4 4 0 0 1-6-6z'/%3E%3Cpath d='M108 92h12v18a8 8 0 0 0 8 8h18v12h-18a20 20 0 0 1-20-20zM105 92h18M146 115v18'/%3E%3Cpath d='M68 150l8-5 8 5v10l-8 5-8-5z'/%3E%3Ccircle cx='76' cy='155' r='4'/%3E%3Cpath d='M156 62c3 4 5 7 5 10a5 5 0 0 1-10 0c0-3 2-6 5-10z'/%3E%3C/svg%3E");
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -306,7 +306,7 @@ function BookingsTab({ demo, business, t, lang }: Props) {
             <tbody>
               {business.slotTimes.map((time) => (
                 <tr key={time}>
-                  <th scope="row" className="pr-1 text-right font-medium tabular-nums text-muted">
+                  <th scope="row" className="whitespace-nowrap pr-1 text-right font-medium tabular-nums text-muted">
                     {formatTime(time, lang, business.clock)}
                   </th>
                   {dates.map((date) => {

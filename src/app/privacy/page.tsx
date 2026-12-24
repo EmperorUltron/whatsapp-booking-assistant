@@ -89,16 +89,28 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
   },
 ];
 
+const BACK = {
+  id: [{ href: "/", label: "Kembali ke demo" }],
+  en: [
+    { href: "/au", label: "Back to the Sydney plumber demo" },
+    { href: "/en", label: "Back to the Jakarta clinic demo" },
+  ],
+};
+
 export default function PrivacyPage() {
   return (
     <main className="mx-auto max-w-2xl px-5 py-10 leading-relaxed">
-      <Link href="/" className="rounded font-semibold text-brand underline underline-offset-4 hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-        Kembali ke demo
-      </Link>
       {SECTIONS.map((s) => (
         <article key={s.lang} id={s.lang} lang={s.lang} className="mt-8 border-t border-line pt-8 first-of-type:border-0 first-of-type:pt-0">
           {s.lang === "id" ? <h1 className="text-2xl font-bold">{s.title}</h1> : <h2 className="text-2xl font-bold">{s.title}</h2>}
           <p className="mt-1 text-sm text-muted">{s.updated}</p>
+          <p className="mt-3 flex flex-wrap gap-x-4">
+            {BACK[s.lang].map((b) => (
+              <Link key={b.href} href={b.href} className="rounded font-semibold text-brand underline underline-offset-4 hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                {b.label}
+              </Link>
+            ))}
+          </p>
           <p className="mt-4">{s.intro}</p>
           {s.parts.map((p) => (
             <section key={p.heading} className="mt-6">
