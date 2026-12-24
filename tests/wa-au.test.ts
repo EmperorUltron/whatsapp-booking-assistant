@@ -375,7 +375,7 @@ describe("rule mode answers common questions", () => {
     "7am is not possible, book 11 please", "7am doesnt suit, can you book me in at 11?", "I cant make 7am, can you book me in at 11?", "7am is really too early, can you book me in at 11?",
     "Instead of 7am, book me in for 11am", "I can't make 7am can you book me in at 11am", "please don't book 7am, book 11am",
     "I can't do 7am so 11am please", "I'm busy at 7am so 11am please", "7am is too early so I'll take 11am", "7am is too early and 11am would be perfect", "7am is too early 11am is better", "how about 11",
-    "11am as I'm working in the afternoon", "11am would be great if you're not too busy", "can we do 11am if that's not a problem", "can't you do 11am?", "11am because I'm busy at 7am",
+    "11am as I'm working in the afternoon", "11am would be great if you're not too busy", "can we do 11am if that's not a problem", "can't you do 11am?", "11am because I'm busy at 7am", "I'd like 11am and I can't do 7am", "I'm free at 11am and busy at 7am", "make it 11am not 7am", "I said 11am not 7am",
   ])("a refused time is never booked, and the other one is read back: %s", async (text) => {
     const id = await newSession();
     for (const m of [sam, text]) await handleCustomerMessage(id, m, "en");
@@ -386,7 +386,7 @@ describe("rule mode answers common questions", () => {
     expect((await db.getBookings(id)).bookings.map((b) => b.time)).toEqual(["11:00"]);
   });
   it.each([
-    ...["I can't do 7am or 11am", "7am and 11am don't work for me", "7 and 11 don't work", "both 7am and 11am are bad for me", "I can't do 7am and 11am on that day", "7am and 11am are too early"].map((t) => [sam, t, ["7:00 am", "11:00 am"]] as const),
+    ...["I can't do 7am or 11am", "7am and 11am don't work for me", "7 and 11 don't work", "both 7am and 11am are bad for me", "I can't do 7am and 11am on that day", "7am and 11am are too early", "7am, 11am don't work for me", "neither 7am nor 11am works"].map((t) => [sam, t, ["7:00 am", "11:00 am"]] as const),
     ["Can I book a leaking tap tomorrow, 7am and 11am don't work for me, name is Sam", null, ["7:00 am", "11:00 am"]], [sam, "I can't make it at 7am", ["7:00 am"]], [sam, "7am is bad for me, please book a later one", ["7:00 am"]],
     ["Can you book a leaking tap tomorrow, I can't do 7am or 11am, name is Sam", null, ["7:00 am", "11:00 am"]], ["Can I book a leaking tap tomorrow? I can't make it at 7am. My name is Sam", null, ["7:00 am"]],
     ["Can you book a leaking tap tomorrow, any time except 7am, name is Sam", null, ["7:00 am"]], ["Can you book a leaking tap tomorrow, I'm not available at 7am, name is Sam", null, ["7:00 am"]],
@@ -414,6 +414,21 @@ describe("rule mode answers common questions", () => {
     await handleCustomerMessage(id, text, lang);
     expect((await db.getBookings(id)).bookings).toHaveLength(n);
   });
+
+  it.each([
+    ["plumber-au", "en", sam, "7:00 am", "11:00 am", ["I can't do 7am", "7am is too early", "I'm busy at 7am", "7am won't work for me", "not 7am", "7am clashes with work"], ["11am is better", "11am please", "can you book me in at 11am", "I'd like 11am", "I can do 11am", "make it 11am"], [", ", " so ", " and ", " "]],
+    ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "08.00", "10.00", ["jam 8 gak bisa", "jam 8 kepagian", "jangan jam 8", "gak bisa jam 8", "bukan jam 8"], ["jam 10 aja", "booking jam 10 aja", "bisa jam 10", "mau jam 10"], [", ", " jadi ", " dan ", " "]],
+  ] as const)("any mix of a refused and a wanted time never proposes the first or hides the second (%s)", async (business, lang, first, refused, wanted, noes, yeses, joins) => {
+    const wrong: string[] = [];
+    for (const no of noes) for (const yes of yeses) for (const join of joins) for (const text of [no + join + yes, yes + join + no]) {
+      const { guestSessionId: id } = await db.createSession(business);
+      for (const m of [first, text]) await handleCustomerMessage(id, m, lang);
+      const { body } = lastAi((await db.getSnapshot(id)) as Snapshot);
+      const booked = (await db.getBookings(id)).bookings.length > 0;
+      if (booked || !body.includes(wanted) || (/Just checking|Saya cek dulu/.test(body) && body.includes(refused))) wrong.push(`${text} => ${body}`);
+    }
+    expect(wrong).toEqual([]);
+  }, 30_000);
 
   it.each(["bisa jam 10 gak kak?", "ada jam 10 gak?", "jam 10 masih available gak?", "jam 8 gak bisa jam 10 aja", "jam 8 terlalu pagi jam 10 aja kak", "jam 10 aja soalnya jam 8 kepagian", "jam 10 aja karena siang sibuk"])("the clinic answers about the time that was asked for: %s", async (text) => {
     const { guestSessionId: id } = await db.createSession("klinik");
