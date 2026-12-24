@@ -340,10 +340,10 @@ describe("rule mode answers common questions", () => {
     ["plumber-au", "en", ["Can I book a leaking tap tomorrow", "1pm", "dave", "11am is better", "yes"], "11:00"],
     ["klinik", "id", ["Mau booking scaling gigi besok", "jam 8 kepagian", "13", "Budi Santoso"], "13:00"],
     ["klinik", "en", ["Can I book dental scaling tomorrow", "10am doesn't suit me", "13", "Anna Lee"], "13:00"],
-    ["plumber-au", "en", ["My hot water is not working, can I book a service tomorrow at 1pm? Name is Dave"], "13:00"],
-    ["plumber-au", "en", ["Toilet not flushing, book tomorrow at 11am, name is Karen"], "11:00"],
+    ["plumber-au", "en", ["My hot water is not working, can I book a service tomorrow at 1pm? Name is Dave", "yes"], "13:00"],
+    ["plumber-au", "en", ["Toilet not flushing, book tomorrow at 11am, name is Karen", "yes"], "11:00"],
     ["plumber-au", "en", ["Can I book a leaking tap tomorrow", "I'm busy in the morning, 1pm please", "Dave Smith"], "13:00"],
-    ["plumber-au", "en", ["Can I book a blocked drain tomorrow, name is Sam", "I can't make 7am, can you book me in at 11am?"], "11:00"],
+    ["plumber-au", "en", ["Can I book a blocked drain tomorrow, name is Sam", "I can't make 7am, can you book me in at 11am?", "yes"], "11:00"],
     ["plumber-au", "en", ["Can I book a blocked drain tomorrow", "7am is too early, book me in at 11am please", "Sam Jones"], "11:00"],
     ["plumber-au", "en", ["Can I book a leaking tap tomorrow at 7am", "make it 11", "Sam Jones"], "11:00"],
     ["plumber-au", "en", ["Can I book a leaking tap tomorrow at 7am", "that's too early", "11", "Sam Jones"], "11:00"],
@@ -352,10 +352,10 @@ describe("rule mode answers common questions", () => {
     ["plumber-au", "en", ["Can I book a leaking tap tomorrow", "7 is too early for me", "11 works", "Sam Jones"], "11:00"],
     ["plumber-au", "en", ["Can I book a leaking tap tomorrow", "7am's no good for me", "1", "Sam Jones"], "13:00"],
     ["plumber-au", "en", ["Can I book a leaking tap tomorrow", "11am", "dave", "no 1pm", "yes"], "13:00"],
-    ["klinik", "en", ["Hi, I'm after dental scaling tomorrow. 8am is too early for me, can you book me at 10am? My name is Anna"], "10:00"],
-    ["klinik", "en", ["can I book dental scaling tomorrow, my name is Anna", "8am won't work, please book at 1pm"], "13:00"],
-    ["klinik", "id", ["mau booking scaling gigi besok, atas nama Budi", "jam 8 kepagian, booking jam 10 aja"], "10:00"],
-    ["klinik", "en", ["I'm not feeling great, can I book a general consultation tomorrow at 10:00, my name is Anna"], "10:00"],
+    ["klinik", "en", ["Hi, I'm after dental scaling tomorrow. 8am is too early for me, can you book me at 10am? My name is Anna", "yes"], "10:00"],
+    ["klinik", "en", ["can I book dental scaling tomorrow, my name is Anna", "8am won't work, please book at 1pm", "yes"], "13:00"],
+    ["klinik", "id", ["mau booking scaling gigi besok, atas nama Budi", "jam 8 kepagian, booking jam 10 aja", "ya"], "10:00"],
+    ["klinik", "en", ["I'm not feeling great, can I book a general consultation tomorrow at 10:00, my name is Anna", "yes"], "10:00"],
   ] as const)("the time that was agreed is the time that is booked (%s, %s: %s)", async (business, lang, messages, time) => {
     const { guestSessionId: id } = await db.createSession(business);
     for (const m of messages) await handleCustomerMessage(id, m, lang);
@@ -365,6 +365,48 @@ describe("rule mode answers common questions", () => {
     const id = await newSession();
     await handleCustomerMessage(id, text, "en");
     expect((await db.getBookings(id)).bookings).toEqual([]);
+  });
+
+  // Wording for "not that time" never ends, so free text is read back and the refused time is not what is read.
+  const sam = "Can I book a leaking tap tomorrow, name is Sam";
+  it.each([
+    "I can't make it at 7am, can you book me in at 11?", "I can't make it at 7am, book 11 instead", "I can't make the 7am, can you book me in at 11?", "I can't do the 7am, please book 11",
+    "I'm not available at 7am, please book me in for 11", "I'm unavailable at 7am, book me in at 11 please", "I'm working at 7am, can you book me in at 11?", "7am isn't possible, can you book the 11 o'clock?",
+    "7am is not possible, book 11 please", "7am doesnt suit, can you book me in at 11?", "I cant make 7am, can you book me in at 11?", "7am is really too early, can you book me in at 11?",
+    "Instead of 7am, book me in for 11am", "I can't make 7am can you book me in at 11am", "please don't book 7am, book 11am",
+  ])("a refused time is never booked, and the other one is read back: %s", async (text) => {
+    const id = await newSession();
+    for (const m of [sam, text]) await handleCustomerMessage(id, m, "en");
+    const snap = (await db.getSnapshot(id)) as Snapshot;
+    expect((await db.getBookings(id)).bookings).toEqual([]);
+    expect(lastAi(snap).body).toMatch(/^Just checking.* at 11:00 am, under the name "Sam"/);
+    await handleCustomerMessage(id, "yes", "en");
+    expect((await db.getBookings(id)).bookings.map((b) => b.time)).toEqual(["11:00"]);
+  });
+  it.each([
+    [sam, "I can't do 7am or 11am", ["7:00 am", "11:00 am"]], [sam, "I can't make it at 7am", ["7:00 am"]], [sam, "7am is bad for me, please book a later one", ["7:00 am"]],
+    ["Can you book a leaking tap tomorrow, I can't do 7am or 11am, name is Sam", null, ["7:00 am", "11:00 am"]], ["Can I book a leaking tap tomorrow? I can't make it at 7am. My name is Sam", null, ["7:00 am"]],
+    ["Can you book a leaking tap tomorrow, any time except 7am, name is Sam", null, ["7:00 am"]], ["Can you book a leaking tap tomorrow, I'm not available at 7am, name is Sam", null, ["7:00 am"]],
+  ] as const)("refused times are left out of the offer: %s / %s", async (first, second, gone) => {
+    const id = await newSession();
+    for (const m of second ? [first, second] : [first]) await handleCustomerMessage(id, m, "en");
+    const { body } = lastAi((await db.getSnapshot(id)) as Snapshot);
+    expect((await db.getBookings(id)).bookings).toEqual([]);
+    expect(body).toContain("1:00 pm");
+    for (const t of gone) expect(body.replaceAll("11:00 am", t === "7:00 am" ? "" : "11:00 am")).not.toContain(t);
+  });
+  it.each(["I can't make the 8am, can you book me in at 10?", "I'm not available for 8am, please book me at 10", "8am isn't possible, can you book me in at 10?", "I cant make 8am, can you book me in at 10?", "8am is hard for me, please book me at 10"])("the clinic does not book a refused time: %s", async (text) => {
+    const { guestSessionId: id } = await db.createSession("klinik");
+    for (const m of ["Can I book dental scaling tomorrow, name is Sam", text, "yes"]) await handleCustomerMessage(id, m, "en");
+    expect((await db.getBookings(id)).bookings.map((b) => b.time)).toEqual(["10:00"]);
+  });
+  it.each([
+    ["plumber-au", "en", "Please book a leaking tap tomorrow at 11am under the name Sam", 1], ["plumber-au", "en", "Hi, can I book a leaking tap tomorrow at 11am, my name is Sam Jones", 1], ["plumber-au", "en", "Can I book a leaking tap tomorrow at 11am if it rains, name is Sam", 0],
+    ["plumber-au", "en", "11am is a nightmare, book a leaking tap tomorrow, name is Sam", 0], ["klinik", "id", "Mau booking scaling gigi besok jam 10 atas nama Budi", 1], ["klinik", "id", "Mau booking scaling gigi besok jam 10 kalau suami setuju, atas nama Budi", 0],
+  ] as const)("one message books only when it holds nothing but the request (%s, %s: %s)", async (business, lang, text, n) => {
+    const { guestSessionId: id } = await db.createSession(business);
+    await handleCustomerMessage(id, text, lang);
+    expect((await db.getBookings(id)).bookings).toHaveLength(n);
   });
 
   it("refusing the only listed time does not claim the day is full", async () => {
