@@ -9,7 +9,7 @@ import { BUSINESSES } from "@/features/wa-cs/businesses";
 import { addDays, formatDate, formatMoney, formatTime, localToday } from "@/features/wa-cs/dates";
 import * as db from "@/features/wa-cs/db-queries";
 import { buildSystemPrompt, checkReply, emergencyReply, extractAmounts, handoffNeed, promisesAdmin } from "@/features/wa-cs/guard";
-import { parseDate, parseName } from "@/features/wa-cs/rules";
+import { parseDate, parseName, parseTime } from "@/features/wa-cs/rules";
 import type { Snapshot } from "@/features/wa-cs/schema";
 import { seedWa } from "@/features/wa-cs/seed";
 import { dictFor } from "@/features/wa-cs/ui/i18n";
@@ -146,16 +146,17 @@ describe("safety net for urgent and dangerous jobs", () => {
   it.each(["I can smell gas in the kitchen", "There's a gas leak!", "smells like rotten eggs near the heater", "There's a hissing sound coming from the gas meter", "strong gassy smell outside", "my carbon monoxide alarm is going off", "How much to fix a gas leak?",
     "do you guys come out, i smell gas and its urgent", "Is there someone available, I smell gas and it's an emergency", "Is there anyone there, gas leak, emergency", "Do you test for gas leaks? I can smell it in the kitchen", "do you check for gas leaks, my kitchen stinks",
     "I smell gas and the heater is sparking", "strong gas smell and there are sparks from the power point", "I hit a gas pipe with a shovel", "We smelt gas last night", "There's a strong smell of LPG", "my carbon monoxide alarm says 80ppm", "I cant turn the gas off", "I get headaches when the heater is on",
+    "My gas water heater is leaking and I feel dizzy", "The gas hot water system is leaking, we can all smell it", "gas is coming out of the pipe", "house is full of gas", "gas pipe came off the wall and it's hissing", "the gas heater is making us sick",
   ])("gas: %s", (t) => {
     expect(answer(t)).toContain("131 909");
   });
-  it.each(["the hot water unit is sparking", "I got an electric shock from the tap", "got a zap from the tap", "I got shocked when I touched the tap", "Water is leaking onto the power point", "my shower tingles when I touch it", "water is getting into the power outlet"])("electricity: %s", (t) => {
+  it.each(["the hot water unit is sparking", "I got an electric shock from the tap", "got a zap from the tap", "I got shocked when I touched the tap", "Water is leaking onto the power point", "my shower tingles when I touch it", "water is getting into the power outlet", "water is coming out of the light switch", "got zapped by the dishwasher"])("electricity: %s", (t) => {
     expect(answer(t)).toMatch(/don't touch anyone.*000.*13 13 88/);
     expect(answer(t)).not.toContain("flames");
   });
-  it.each(["my husband is unconscious in the laundry", "he isn’t breathing", "he isnt breathing", "she stopped breathing", "I can't breathe", "my dad has collapsed"])("a person in trouble: %s", (t) =>
+  it.each(["my husband is unconscious in the laundry", "he isn’t breathing", "he isnt breathing", "she stopped breathing", "I can't breathe", "my dad has collapsed", "my son collapsed", "she's not responding"])("a person in trouble: %s", (t) =>
     expect(answer(t)).toMatch(/^Please call Triple Zero \(000\) now/));
-  it.each(["The cooktop is sparking and there's a fire", "hot water unit is on fire", "smoke is coming out of the heater", "I smell gas and the wall is on fire"])("fire: %s", (t) => expect(answer(t)).toMatch(/^Get everyone out now/));
+  it.each(["The cooktop is sparking and there's a fire", "hot water unit is on fire", "smoke is coming out of the heater", "I smell gas and the wall is on fire", "there is smoke in the laundry", "smoke from the hot water system", "burning smell from the power point", "kitchen fire", "Fire!", "my house is burning"])("fire: %s", (t) => expect(answer(t)).toMatch(/^Get everyone out now/));
 
   it.each([
     "A pipe burst in the laundry", "pipe has bursted", "busted pipe under the sink, water all over", "A pipe broke and water is going all over the floor", "Bathroom is flooding", "sewage coming up the shower", "poo is coming up through the shower",
@@ -172,13 +173,13 @@ describe("safety net for urgent and dangerous jobs", () => {
     "How much to fix a leaking tap?", "Book a gas safety check tomorrow", "My toilet won't stop running", "Do you do hot water systems?", "Is the drain clearing price per drain?",
     "Do you do gas leak detection?", "How much is a gas leak test?", "no gas smell, just want a gas check", "Do you install carbon monoxide alarms?", "The cooktop igniter sparks but won't light",
     "It's not urgent, just a dripping tap", "Not an emergency, can I book for tomorrow?", "Do you charge extra for emergency call outs?", "Is there an after hours emergency plumber?", "Do you fix burst pipes and how much?",
-    "Hi, do you do gas leak checks? What's the price?", "how do you check for gas leaks?", "do you test for gas leaks?", "What does a gas leak smell like?", "I need a sewer inspection", "My gas heater is broken", "My gas hot water system is leaking",
-    "call me Dave", "just call me Dave", "will the plumber call me before arriving?", "Do you service gas fires?",
+    "Hi, do you do gas leak checks? What's the price?", "how do you check for gas leaks?", "do you test for gas leaks?", "What does a gas leak smell like?", "I need a sewer inspection", "My gas heater is broken",
+    "call me Dave", "just call me Dave", "will the plumber call me before arriving?", "Do you service gas fires?", "Do you check smoke alarms?", "When is the gas fitter coming?",
   ])("ordinary: %s", (t) => {
     expect(handoffNeed(t, "plumber-au")).toBeNull();
   });
 
-  it.each(["I'd like to speak to the manager", "can someone call me", "call me please", "Please call me back", "put me through to a manager", "I want to speak to a manager", "Can I talk to a real person?"])("wants a person: %s", (t) => expect(handoffNeed(t, "plumber-au")).toBe("human_request"));
+  it.each(["I'd like to speak to the manager", "can someone call me", "call me please", "Please call me back", "put me through to a manager", "I need someone to call me", "would you call me please", "real person please", "I want to speak to a manager", "Can I talk to a real person?"])("wants a person: %s", (t) => expect(handoffNeed(t, "plumber-au")).toBe("human_request"));
 
   it("a gas smell gets the emergency numbers first", async () => {
     const v = await visitor(undefined, "plumber-au");
@@ -209,7 +210,7 @@ describe("dollar amounts from the model are checked like rupiah", () => {
   });
 
   it("a promise that the team will follow up is recognised", () => {
-    for (const t of ["One of our team will continue here shortly.", "I've passed this to our team.", "Our team will get back to you shortly.", "I've let our team know and they'll be in touch.", "I'll check with the team and get back to you.", "Someone from our team will let you know.", "Someone will call you back.", "We’ll get back to you shortly."]) expect(promisesAdmin(t), t).toBe(true);
+    for (const t of ["One of our team will continue here shortly.", "I've passed this to our team.", "Our team will get back to you shortly.", "I've let our team know and they'll be in touch.", "I'll check with the team and get back to you.", "Someone from our team will let you know.", "Someone will call you back.", "A plumber will call you shortly.", "Our plumber will be in touch.", "I've sent this through to the team.", "I'll find out and let you know.", "I've notified a team member.", "We’ll get back to you shortly."]) expect(promisesAdmin(t), t).toBe(true);
     for (const t of ["Would you like me to pass this to our team?", "The plumber will arrive between 9 and 11.", "I'll let you know the free times once you pick a day."]) expect(promisesAdmin(t), t).toBe(false);
   });
 });
@@ -236,7 +237,7 @@ describe("rule mode answers common questions", () => {
   };
   it.each([
     ["Hey mate", "Paperbark Lane"], ["What are your rates?", "$289"], ["Do you take card?", "PayID"], ["Do you work weekends?", "7 days a week"], ["are you open 24/7?", "7 days a week"],
-    ["My toilet is blocked", "Blocked Drain Clearing"], ["The kitchen sink is blocked", "Blocked Drain Clearing"], ["my toilet’s blocked", "Blocked Drain Clearing"], ["the toilet is completely blocked", "Blocked Drain Clearing"], ["blocked loo", "Blocked Drain Clearing"], ["dunny is blocked", "Blocked Drain Clearing"],
+    ["My toilet is blocked", "Blocked Drain Clearing"], ["The kitchen sink is blocked", "Blocked Drain Clearing"], ["my toilet’s blocked", "Blocked Drain Clearing"], ["the toilet is completely blocked", "Blocked Drain Clearing"], ["the toilet won't flush, it's not blocked", "Toilet Repair"], ["blocked loo", "Blocked Drain Clearing"], ["dunny is blocked", "Blocked Drain Clearing"],
     ["G’day mate", "Paperbark Lane"], ["Do you take cards?", "PayID"], ["do you work saturday?", "7 days a week"], ["hours?", "7 days a week"], ["what are your opening times", "7 days a week"],
     ["Can you come to unit 3/12 Smith St Newtown tomorrow for a blocked drain", "Free Blocked Drain Clearing times"], ["Do you charge extra for emergency call outs?", "not priced"],
     ["What times are free tomorrow for a leaking tap?", "7:00 am, 11:00 am"],
@@ -254,6 +255,30 @@ describe("rule mode answers common questions", () => {
     }
   });
 
+  it.each([
+    ["plumber-au", "en", ["Leaking tap tomorrow", "1pm"], ["no thanks", "ok thanks", "not sure yet", "let me think about it", "sorry changed my mind", "yep that works", "nah"]],
+    ["klinik", "id", ["Scaling gigi besok", "jam 1 siang"], ["nanti dulu ya", "ok makasih", "tidak jadi"]],
+  ] as const)("only a name books, when a name was asked for (%s)", async (business, lang, start, refusals) => {
+    for (const refusal of refusals) {
+      const { guestSessionId: id } = await db.createSession(business);
+      for (const m of [...start, refusal]) await handleCustomerMessage(id, m, lang);
+      expect((await db.getBookings(id)).bookings, refusal).toEqual([]);
+    }
+  });
+
+  it.each(["Please book a blocked drain for tomorrow at 7 Smith St Newtown, name is Dave", "Leaking tap at 1/45 Smith St Marrickville, can you come tomorrow? My name is Karen", "I'm at 4/27 George Street, my tap is leaking. Can someone come tomorrow? Name is Al Smith", "Please book a leaking tap tomorrow at 7 Smith, name is Dave"])(
+    "a house number is not a time: %s",
+    async (text) => {
+      const id = await newSession();
+      await handleCustomerMessage(id, text, "en");
+      expect((await db.getBookings(id)).bookings).toEqual([]);
+      expect(lastAi((await db.getSnapshot(id)) as Snapshot).body).toContain("7:00 am");
+    },
+  );
+  it("still reads a bare hour", () => {
+    for (const t of ["tomorrow at 9", "at 9 please", "at 9 tomorrow", "at 9 on Friday"]) expect(parseTime(t), t).toBe("09:00");
+  });
+
   it("a clinic question that mentions a number of hours is not about opening hours", async () => {
     expect(await ask("klinik", "how many hours do I need to fast for the blood test?")).not.toContain("open every day");
   });
@@ -265,11 +290,13 @@ describe("rule mode answers common questions", () => {
   it("reads a name out of a short answer", () => {
     expect(parseName("My name’s Karen", true)).toBe("Karen");
     expect(parseName("I’m Dave from Newtown", true)).toBe("Dave");
-    expect(parseName("yes", true)).toBeNull();
+    for (const t of ["yes", "yes please", "how long does it take"]) expect(parseName(t, true), t).toBeNull();
+    for (const [t, want] of [["put it under Dave Smith", "Dave Smith"], ["ok, Dave", "Dave"], ["Dave, thanks", "Dave"], ["Linh Do", "Linh Do"], ["It's for Mary Jane O'Brien", "Mary Jane O'Brien"]] as const) expect(parseName(t, true), t).toBe(want);
   });
   it("reads day-first dates, but not 24/7", () => {
     expect(parseDate("27/12 please", "2026-12-24")).toBe("2026-12-27");
     expect(parseDate("2/1", "2026-12-30")).toBe("2027-01-02");
+    for (const t of ["book tap 27/12 near King Street", "27/12 at Smith Street"]) expect(parseDate(t, "2026-12-24"), t).toBe("2026-12-27");
     for (const t of ["open 24/7?", "1/2 inch tap", "unit 3/12 Smith St", "3/12 Smith St Newtown"]) expect(parseDate(t, "2026-12-24"), t).toBeNull();
   });
 });

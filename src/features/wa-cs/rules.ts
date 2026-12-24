@@ -24,6 +24,13 @@ const WEEKDAYS: [RegExp, number][] = [
 ];
 const MONTHS = [/^jan/, /^feb/, /^mar/, /^apr/, /^(mei|may)/, /^jun/, /^jul/, /^(agu|aug)/, /^sep/, /^(okt|oct)/, /^nov/, /^(des|dec)/];
 
+/** The rest of an address: "3/12" + " Smith St", "7" + " King Street". */
+const STREET =
+  "(\\s+(?!(near|at|on|in|by|for|to|from|and|please|under|before|after|around|off)\\b)[a-z']+){1,3}\\s+(st|street|rd|road|ave|avenue|dr|drive|ln|lane|pl|place|cres|crescent|pde|parade|hwy|highway|ct|court|tce|terrace)\\b";
+const SLASHED_DATE = new RegExp(
+  `(?<!\\b(?:unit|apt|apartment|flat|shop|suite|lot|no|number)\\.?\\s*)(?<![\\d/])\\b(?!24/7\\b)(\\d{1,2})/(\\d{1,2})\\b(?!\\s*("|-?inch|in\\b|mm\\b|an? hour|hour|hari|jam|price)|${STREET})`,
+);
+
 export function parseDate(input: string, today: string): string | null {
   const t = input.toLowerCase();
   const iso = t.match(/\b(\d{4}-\d{2}-\d{2})\b/);
@@ -42,9 +49,7 @@ export function parseDate(input: string, today: string): string | null {
   if (/\b(lusa|day after tomorrow)\b/.test(t)) return addDays(today, 2);
   if (/\b(besok|bsk|tomorrow)\b/.test(t)) return addDays(today, 1);
   // Day first in both countries. "24/7", "1/2 inch" and "3/12 Smith St" are not dates.
-  const slashed = t.match(
-    /(?<!\b(?:unit|apt|apartment|flat|shop|suite|lot|no|number)\.?\s*)(?<![\d/])\b(?!24\/7\b)(\d{1,2})\/(\d{1,2})\b(?!\s*("|-?inch|in\b|mm\b|an? hour|hour|price)|(\s+[a-z']+){1,3}\s+(st|street|rd|road|ave|avenue|dr|drive|ln|lane|pl|place|cres|crescent|pde|parade|hwy|highway|ct|court|tce|terrace)\b)/,
-  );
+  const slashed = t.match(SLASHED_DATE);
   if (slashed && Number(slashed[1]) >= 1 && Number(slashed[1]) <= 31 && Number(slashed[2]) >= 1 && Number(slashed[2]) <= 12) {
     const mmdd = `${slashed[2]!.padStart(2, "0")}-${slashed[1]!.padStart(2, "0")}`;
     const year = Number(today.slice(0, 4));
@@ -68,9 +73,11 @@ export function parsePeriod(input: string): Period | null {
 export function parseTime(input: string): string | null {
   const t = input.toLowerCase();
   const m =
-    t.match(/\b(?:jam|pukul|pkl|at)\s*(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam|am|pm)?\b/) ??
+    t.match(/\b(?:jam|pukul|pkl)\s*(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam|am|pm)?\b/) ??
     t.match(/\b(\d{1,2})[.:](\d{2})\s*(pagi|siang|sore|malam|am|pm)?(?!\d)/) ??
-    t.match(/\b(\d{1,2})()\s*(am|pm)\b/);
+    t.match(/\b(\d{1,2})()\s*(am|pm)\b/) ??
+    // A bare hour, but not the house number in "at 7 Smith St": only when nothing or a known word follows.
+    t.match(/\bat\s*(\d{1,2})(?=\s*($|[.,!?])|\s+(o'?clock|please|pls|thanks|today|tomorrow|on|for|under|in the|or|and|if|would|is|works?|my name|name|mon|tue|wed|thu|fri|sat|sun|morning|arvo)[a-z]*\b)/);
   if (!m) return null;
   let h = Number(m[1]);
   const min = m[2] || "00";
@@ -84,6 +91,10 @@ export function parseTime(input: string): string | null {
 
 const NAME_STOP = /\b(ada|ya|yah|kak|min|dong|untuk|buat|jam|besok|lusa|hari|tanggal|pagi|siang|sore|malam|slot|kosong|mau|bisa|please|for|on|at|tomorrow|is|are|and|dan|from|here|thanks|makasih)\b/i;
 
+/** Words that turn a reply to "what name?" into something other than a name. */
+const NOT_A_NAME =
+  /\b(no|nope|nah|not|ok|okay|yes|yep|yeah|yup|sure|thanks|thank|cheers|sorry|works|let|think|mind|changed|later|maybe|wait|cancel|never|nevermind|need|want|know|what|why|how|when|which|where|that|the|wife|husband|partner|same|tap|drain|toilet|plumber|nanti|dulu|tidak|gak|nggak|enggak|belum|jangan|batal|maaf|bentar|sebentar|tunggu|jadi|pikir|berapa)\b/i;
+
 /** In Indonesian "an Budi" is short for "a.n. Budi"; in English "an" is an article. */
 export function parseName(input: string, askedForName = false, lang: Lang = "en"): string | null {
   const text = straightQuotes(input);
@@ -91,8 +102,16 @@ export function parseName(input: string, askedForName = false, lang: Lang = "en"
     text.match(/\b(?:atas nama|a\.n\.?|an\.|nama saya|namaku|under the name|name is|name's|name of)\s*:?\s+([^,.!?\n]{2,60})/iu) ??
     (lang === "id" ? text.match(/\ban\s+([^,.!?\n]{2,60})/iu) : null);
   let raw = m?.[1];
-  const answer = text.trim().replace(/^(it'?s|it is|this is|i'?m|i am|call me)\s+/i, "");
-  if (!raw && askedForName && !YES_ONLY.test(answer) && /^[\p{L}'’. -]{2,40}$/u.test(answer.replace(/[.!]+$/, ""))) raw = answer.replace(/[.!]+$/, "");
+  if (!raw && askedForName) {
+    const answer = text
+      .trim()
+      .replace(/^(yes|yep|yeah|sure|ok(ay)?|ya|iya)[, ]+/i, "")
+      .replace(/^((put|book) it (under|for)|make it|use|under|for|it'?s( for)?|it is|this is|i'?m|i am|call me)\s+/i, "")
+      .replace(/(,.*|[.!]+)$/, "");
+    const stop = answer.search(NAME_STOP);
+    const first = (stop < 0 ? answer : answer.slice(0, stop)).trim();
+    if (!YES_ONLY.test(first) && !NOT_A_NAME.test(first) && first.split(/\s+/).length <= 4 && /^[\p{L}'. -]{2,40}$/u.test(first)) raw = first;
+  }
   if (!raw) return null;
   const stop = raw.search(NAME_STOP);
   const name = (stop > 0 ? raw.slice(0, stop) : stop === 0 ? "" : raw).trim().split(/\s+/).slice(0, 4).join(" ");
@@ -146,7 +165,7 @@ const BOOKING_QUESTION =
 const YES = /^\s*(ya|iya|boleh|mau|yes|yep|yeah|yup|sure|ok(ay)?|please)\b/i;
 const YES_ONLY = /^\s*(ya|iya|yes|yep|yeah|yup|sure|ok(ay)?|no|nope|tidak|please|yes please)\s*[.!]*$/i;
 /** "ok thanks", "sure, I'll think about it": polite, but not a yes to booking. */
-const NOT_YET = /^\s*(ok(ay)?|ya|iya)\b.*\b(thanks|thank you|cheers|ta|makasih|terima ?kasih)\b|\b(think about it|let you know|get back to you|don't|do not|no need|not (now|yet)|maybe later|kabari|pikir\w*|nanti (dulu|saja|aja)|jangan|nggak|gak|tidak|belum)\b/i;
+const NOT_YET = /^\s*(ok(ay)?|ya|iya)\b.*\b(thanks|thank you|cheers|ta|makasih|terima ?kasih)\b|\b(think about it|not sure|changed my mind|never ?mind|nah|check with|let you know|get back to you|don't|do not|no need|not (now|yet)|maybe later|kabari|pikir\w*|nanti (dulu|saja|aja)|jangan|nggak|gak|tidak(?! masalah)|belum)\b/i;
 const ASK_NAME = { id: "atas nama siapa", en: "what name should I put" };
 
 export function handoffReason(need: HandoffNeed, text: string, lang: Lang, business: BusinessId): string {
@@ -207,11 +226,14 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   // "jam berapa" asks for a time, not a price.
   const asksPrice = has(priceText.replace(/\bjam berapa\b/gi, ""), INTENT.price);
   const asksBooking = (m: string) => has(m, INTENT.booking) || Boolean(playbook.extraBooking?.test(m));
-  const bookingNow = asksBooking(text) || (has(text, INTENT.slots) && !asksPrice);
+  const isQuestion = has(priceText, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment) || playbook.extraQuestions.some((q) => q.pattern.test(text));
+  const bookingNow = asksBooking(text) || (!isQuestion && serviceIn(text) !== null && parseDate(text, today) !== null) || (has(text, INTENT.slots) && !asksPrice);
   const bookingOpen = BOOKING_QUESTION.test(input.lastReply ?? "") || input.openMessages.some((m) => asksBooking(m) || has(m, INTENT.slots));
   const saysYes = YES.test(text) && !NOT_YET.test(text);
   const answersBooking = askedForName || saysYes || parseTime(text) !== null || parseDate(text, today) !== null || serviceIn(text) !== null;
-  const isQuestion = has(priceText, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment) || playbook.extraQuestions.some((q) => q.pattern.test(text));
+
+  // "no thanks" or "let me think about it" instead of a name: nothing is booked.
+  if (askedForName && !parseName(text, true, lang) && (NOT_YET.test(text) || has(text, INTENT.thanks) || /^\s*(no|nope)\b/i.test(text))) return copy.thanks;
 
   if (bookingNow || (bookingOpen && answersBooking && !isQuestion)) {
     return bookingFlow();

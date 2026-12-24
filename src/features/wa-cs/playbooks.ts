@@ -155,8 +155,6 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
     notSafety: [
       /\b(not|isn't|nothing|non)[ -](really |that |too |super |an? )?(urgent|emergency)\b/gi,
       /\bno (gas (smell|leak)|smell of gas)s?\b/gi,
-      // A gas hot water system that leaks water.
-      /\bgas (hot )?water (system|unit|heater|tank)?( is| has|'s)?( a)?( water)? ?leak(s|ing)?\b(?![^.?!\n]*\bgas\b)/gi,
       // An igniter is meant to spark.
       /\b(igniter|ignition)\b[^.,?!\n]{0,12}\bspark(s|ing)?\b/gi,
     ],
@@ -188,7 +186,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
     emergencies: [
       {
         pattern:
-          /\b(on|caught|catching) fire\b|\b(there's|there is|is) (a |an )?(big |small |electrical |house )?fire\b(?!place)|(?<!\b(gas|wood|log|open) )\bfire (started|broke out|in (the|my|our))\b|\b(heater|unit|system|cooktop|stove|oven|outlet|power ?point|switch\w*|wall|wiring)\b[^.?!\n]{0,12}\b(is|started|starts|it's) (smoking|burning)\b|\bsmoke\b[^.?!\n]{0,12}\b(coming|pouring|everywhere|filling)\b|\bflames? (coming|shooting|everywhere)\b/i,
+          /\b(on|caught|catching) fire\b|\b(there's|there is|is) (a |an )?(big |small |electrical |house )?fire\b(?!place)|(?<!\b(gas|wood|log|open) )\bfire (started|broke out|in (the|my|our))\b|\b(house|kitchen|laundry|garage|roof|heater|unit|system|cooktop|stove|oven|outlet|power ?point|switch\w*|wall|wiring)\b[^.?!\n]{0,12}\b(is|started|starts|it's) (smoking|burning)\b|\b(house|kitchen|laundry|garage|bathroom|roof) fire\b|^\s*fire\b(?!place)|\bsmoke\b(?! (alarm|detector|test))|\bburning (smell|odou?r)\b|\bsmell\w*[^.?!\n]{0,15}\bburn(ing|t)\b|\bflames? (coming|shooting|everywhere)\b/i,
         reply: { en: "Get everyone out now, stay out, and call Triple Zero (000) from outside. I've also flagged this chat to our team." },
       },
       {
@@ -197,7 +195,9 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
             near(GAS, String.raw`smel(l|t)\w*|odou?rs?|stinks?|reeks?|whiff|leak\w*|hiss\w*|escap\w*`, 30),
             near(String.raw`(${GAS}) (pipe|line|main|meter|hose|bottle|cylinder)s?`, String.raw`hit|cut|struck|damaged|nicked|drilled|punctured|snapped|cracked|ruptured|severed|broke\w*|burst`, 25),
             String.raw`\b(can't|cannot|couldn't|won't|unable to)\b${gap(12)}\b(turn|shut|switch)\w*\b${gap(20)}\bgas\b|\bgas\b${gap(20)}\bwon't (turn|shut|switch) off\b`,
-            near("gas|heater", String.raw`dizz\w*|headaches?|nause\w*`, 40),
+            String.raw`\bgas( is| was|'s)? (coming|pouring|blowing|filling|everywhere)\b|\bfull of gas\b`,
+            near("gas|pipe|meter|heater|cooktop|stove|bottle", String.raw`hiss\w*`, 40),
+            near("gas|heater|cooktop|stove", String.raw`dizz\w*|headaches?|nause\w*|sick|vomit\w*|drowsy|light-?headed`, 40),
             String.raw`\bgassy\b|\brotten eggs?\b|\bcarbon monoxide\b|\bco (alarm|detector)\b`,
           ].join("|"),
           "i",
@@ -209,10 +209,10 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
       {
         pattern: new RegExp(
           [
-            String.raw`\belectric(al)? shocks?\b|\belectrocut\w*\b|\bspark(s|ed|ing)\b`,
+            String.raw`\belectric(al)? shocks?\b|\belectrocut\w*\b|\bspark(s|ed|ing)\b|\bzapped\b`,
             String.raw`\b(got|get|getting|gave|gives|giving|feel|felt)\b${gap(12)}\b(an?|electric|little|small) (shocks?|zaps?|tingles?)\b`,
             near("tap|shower|pipe|sink|touch\\w*", String.raw`shocked|zapped|zaps|shocks|tingl\w+`, 30),
-            String.raw`\b(leak\w*|drip\w*|water|wet)\b${gap(35)}\b(power ?points?|power ?boards?|(power |electrical )?(outlets?|sockets?)|switch ?board|fuse ?box|light fittings?|electrics|wiring)\b`,
+            String.raw`\b(leak\w*|drip\w*|water|wet)\b${gap(35)}\b(power ?points?|power ?boards?|(power |electrical )?(outlets?|sockets?)|switch ?board|(light |power )?switch(es)?|fuse ?box|light fittings?|electrics|wiring)\b`,
           ].join("|"),
           "i",
         ),
@@ -222,12 +222,12 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
       },
       {
         pattern:
-          /\b(unconscious|unresponsive|passed out|fainted|heart attack|chest pains?|scalded|bleeding (badly|heavily)|heavy bleeding)\b|\b(not|isn't|aren't|stopped|barely) breathing\b|\b(can't|cannot|can not|couldn't|trouble|struggling to|hard to) breath(e|ing)\b|\b(he|she|they|husband|wife|mum|dad|partner|someone)( has|'s)? collapsed\b/i,
+          /\b(unconscious|unresponsive|passed out|fainted|heart attack|chest pains?|scalded|bleeding (badly|heavily)|heavy bleeding)\b|\b(not|isn't|aren't|stopped|barely) breathing\b|\b(can't|cannot|can not|couldn't|trouble|struggling to|hard to) breath(e|ing)\b|\b(he|she|they|someone|husband|wife|partner|mum|mother|dad|father|son|daughter|kid|child|baby|brother|sister|nan|pop|friend|mate|neighbour|tenant)( has|'s| just)* collapsed\b|\b(he|she)('s| is) not responding\b|\b(won't|not) (wake|waking) up\b/i,
         reply: { en: "Please call Triple Zero (000) now and follow what the operator tells you. I've also flagged this chat to our team." },
       },
     ],
     serviceHints: [
-      { pattern: new RegExp(near("toilets?|loos?|dunn(y|ies)|sinks?|showers?|basins?|baths?", String.raw`(un)?block\w*|(un)?clog\w*`, 25), "i"), serviceId: "plp-blocked-drain" },
+      { pattern: new RegExp(near("toilets?|loos?|dunn(y|ies)|sinks?|showers?|basins?|baths?", String.raw`(?<!not |n't )((un)?block\w*|(un)?clog\w*)`, 25), "i"), serviceId: "plp-blocked-drain" },
     ],
     extraBooking: /\b(need|want|get|send|looking for)\b[^.?!\n]{0,20}\b(plumber|gasfitter|gas fitter|someone (out|over|round|around))\b|\b(come|pop) (out|over|round|around)\b|\bcan (you|someone|somebody)\b[^.?!\n]{0,12}\bcome\b/i,
     notPrice: /\b(do|can|will) you (guys )?(service|cover)\b|\bservice areas?\b/gi,
