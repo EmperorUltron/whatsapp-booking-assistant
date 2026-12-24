@@ -3,9 +3,12 @@ import type { z } from "zod";
 import { env } from "@/lib/core/env";
 import { AppError } from "@/lib/core/errors";
 import { checkRateLimit, clientIp, type RateLimitResult } from "@/lib/core/rate-limit";
+import { DEFAULT_BUSINESS, isBusinessId, type BusinessId } from "./businesses";
 import { resolveSession } from "./db-queries";
 
-export const SESSION_COOKIE = "wa_sid";
+/** One cookie per business, so both examples can be open in two tabs without mixing their sandboxes. */
+export const sessionCookie = (businessId: BusinessId) => (businessId === DEFAULT_BUSINESS ? "wa_sid" : `wa_sid_${businessId}`);
+export const BUSINESS_HEADER = "x-wa-business";
 const MAX_BODY_BYTES = 8 * 1024;
 /** Admin clicks and session creation are cheap but not free: a looser bucket than chat. */
 const ACTION_LIMIT_PER_MINUTE = 30;
@@ -49,15 +52,30 @@ export async function readBody<T>(req: NextRequest, schema: z.ZodType<T>): Promi
   return parsed.data;
 }
 
+/**
+ * Which example the page shows. It only picks one of the visitor's own cookies;
+ * what a sandbox may read is fixed by the business stored with the session.
+ */
+export function requestBusiness(req: NextRequest): BusinessId {
+  const id = req.headers.get(BUSINESS_HEADER) ?? DEFAULT_BUSINESS;
+  if (!isBusinessId(id)) throw new AppError("bad_request", "Unknown business.");
+  return id;
+}
+
+export function currentSession(req: NextRequest): Promise<string | null> {
+  const businessId = requestBusiness(req);
+  return resolveSession(req.cookies.get(sessionCookie(businessId))?.value, businessId);
+}
+
 /** The only source of guestSessionId in the API layer. */
 export async function requireSession(req: NextRequest): Promise<string> {
-  const id = await resolveSession(req.cookies.get(SESSION_COOKIE)?.value);
+  const id = await currentSession(req);
   if (!id) throw new AppError("session_required", "Session expired. Please reload the page.");
   return id;
 }
 
-export function setSessionCookie(res: NextResponse, token: string): void {
-  res.cookies.set(SESSION_COOKIE, token, {
+export function setSessionCookie(res: NextResponse, businessId: BusinessId, token: string): void {
+  res.cookies.set(sessionCookie(businessId), token, {
     httpOnly: true,
     sameSite: "lax",
     secure: env().NODE_ENV === "production",

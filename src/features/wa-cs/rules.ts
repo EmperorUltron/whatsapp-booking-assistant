@@ -1,7 +1,9 @@
-import { addDays, formatDate, formatIdr, formatTime, inPeriod, weekday } from "./dates";
+import type { BusinessId } from "./businesses";
+import { addDays, formatDate, formatMoney, formatTime, inPeriod, weekday } from "./dates";
 import { handoffNeed, isEmergency, type HandoffNeed } from "./guard";
+import { copyFor, PLAYBOOKS, type Topic } from "./playbooks";
 import { BOOKING_DAYS, personName, type Article, type Lang, type Period, type Service } from "./schema";
-import { executeTool, type ToolContext } from "./tools";
+import { executeTool, priceKey, type ToolContext } from "./tools";
 
 /**
  * Deterministic agent. It takes over when no LLM key is set or when both
@@ -26,7 +28,7 @@ export function parseDate(input: string, today: string): string | null {
   const t = input.toLowerCase();
   const iso = t.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (iso) return iso[1]!;
-  const dayMonth = t.match(/\b(\d{1,2})\s+([a-z]{3,9})\b/);
+  const dayMonth = t.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})\b/);
   if (dayMonth) {
     const month = MONTHS.findIndex((m) => m.test(dayMonth[2]!));
     const day = Number(dayMonth[1]);
@@ -49,7 +51,7 @@ export function parseDate(input: string, today: string): string | null {
 export function parsePeriod(input: string): Period | null {
   const t = input.toLowerCase();
   if (/\b(pagi|morning)\b/.test(t)) return "morning";
-  if (/\b(siang|sore|afternoon)\b/.test(t)) return "afternoon";
+  if (/\b(siang|sore|afternoon|arvo)\b/.test(t)) return "afternoon";
   if (/\b(malam|evening|night)\b/.test(t)) return "evening";
   return null;
 }
@@ -66,7 +68,7 @@ export function parseTime(input: string): string | null {
   const suffix = m[3];
   if ((suffix === "pm" || suffix === "siang" || suffix === "sore" || suffix === "malam") && h < 11) h += 12;
   if (h > 23 || Number(min) > 59) return null;
-  // The clinic opens at 08:00, so a bare "jam 3" can only mean 15:00.
+  // No business here opens before 07:00, so a bare "jam 3" can only mean 15:00.
   if (!suffix && h >= 1 && h <= 6) h += 12;
   return `${String(h).padStart(2, "0")}:${min}`;
 }
@@ -102,13 +104,11 @@ const INTENT = {
   booking: /\b(booking|book|reservasi|daftar(?! harga)|janji|appointment|schedule me|jadwalkan)\b/i,
   slots: /\b(slot|jadwal|kosong|tersedia|available|availability|free time)\b/i,
   price: /\b(harga\w*|biaya\w*|tarif|berapa(an)?|price\w*|cost|how much|layanan|services?)\b/i,
-  hours: /\b(jam (buka|berapa|operasional)|buka|tutup|open|close|opening hours)\b/i,
+  hours: /\b(jam (buka|berapa|operasional)|buka|tutup|open|close|hours)\b/i,
   address: /\b(alamat|lokasi|di ?mana|address|location|where|parkir|parking)\b/i,
   payment: /\b(bayar|pembayaran|qris|transfer|debit|cash|pay|payment)\b/i,
   change: /\b(batal\w*|cancel\w*|reschedul\w*|ubah jadwal|ganti jadwal|pindah jadwal|pindah jam)\b/i,
-  insurance: /\b(bpjs|asuransi|insurance)\b/i,
   discount: /\b(diskon|discount|promo|potongan|nego|gratis)\b/i,
-  fasting: /\b(puasa|fasting|persiapan)\b/i,
   thanks: /\b(makasih|terima ?kasih|thanks|thank you)\b/i,
   greeting: /^\s*(halo|hai|hi|hello|pagi|siang|sore|malam|permisi|assalam\w*|selamat)\b/i,
 };
@@ -121,54 +121,53 @@ export interface RulesInput {
   articles: Article[];
   /** Customer messages since the last booking, oldest first, current message last. */
   openMessages: string[];
-  /** The last thing the clinic said, to understand a bare name as an answer. */
+  /** The last thing the business said, to understand a bare name as an answer. */
   lastReply: string | null;
   knownName: string | null;
 }
 
+/** Questions this agent asks while booking, so "tomorrow" or "1pm" is understood as the answer. */
+const BOOKING_QUESTION =
+  /(untuk hari apa|layanan apa|mau pilih|hari lain|tanggal lain|atas nama siapa|which day|which service|which one (would|works)|another (day|date)|what name should i put)[^?]*\?\s*$/i;
 const ASK_NAME = { id: "atas nama siapa", en: "what name should I put" };
 
-export function handoffReason(need: HandoffNeed, text: string, lang: Lang): string {
+export function handoffReason(need: HandoffNeed, text: string, lang: Lang, business: BusinessId): string {
+  const copy = copyFor(business, lang);
   const label = {
-    clinical: { id: "Pertanyaan atau keluhan medis", en: "Medical question or symptom" },
-    complaint: { id: "Komplain pelanggan", en: "Customer complaint" },
-    human_request: { id: "Pelanggan minta bicara dengan admin", en: "Customer asked for a human" },
-    promised: { id: "Perlu ditindaklanjuti admin", en: "Needs admin follow-up" },
-  }[need][lang];
+    safety: copy.safetyLabel,
+    complaint: lang === "id" ? "Komplain pelanggan" : "Customer complaint",
+    human_request: copy.humanLabel,
+    promised: copy.followUpLabel,
+  }[need];
   const quote = text.length > 110 ? `${text.slice(0, 107)}...` : text;
   return `${label}: "${quote}"`;
 }
 
-export function handoffReply(need: HandoffNeed, text: string, lang: Lang): string {
-  if (isEmergency(text)) {
-    return lang === "id"
-      ? "Kak, kalau kondisinya darurat tolong segera hubungi 119 atau ke IGD rumah sakit terdekat ya. Chat ini juga sudah saya teruskan ke admin."
-      : "If this is an emergency, please call 119 or go to the nearest emergency room now. I've also passed this chat to our admin.";
-  }
-  const clinical = need === "clinical";
-  if (lang === "id") {
-    return clinical
-      ? "Semoga lekas membaik ya kak. Soal kondisi medis saya tidak bisa menilai lewat chat, jadi saya teruskan ke admin kami. Mohon tunggu sebentar, admin akan lanjut di chat ini."
-      : "Baik kak, saya teruskan ke admin kami ya. Mohon tunggu sebentar, admin akan lanjut di chat ini.";
-  }
-  return clinical
-    ? "I hope you feel better soon. I can't assess medical conditions over chat, so I've passed this to our admin, who will continue here shortly."
-    : "Of course, I've passed this to our admin. They will continue right here in a moment.";
+export function handoffReply(need: HandoffNeed, text: string, lang: Lang, business: BusinessId): string {
+  const copy = copyFor(business, lang);
+  if (isEmergency(text, business)) return copy.emergency;
+  return need === "safety" ? copy.safety : copy.handoff;
 }
 
 export async function runRules(input: RulesInput, ctx: ToolContext): Promise<string> {
   const { text, lang, services, articles, today } = input;
   const id = lang === "id";
+  const { business } = ctx;
+  const playbook = PLAYBOOKS[business.id];
+  const copy = copyFor(business.id, lang);
+  const money = (amount: number) => formatMoney(amount, lang, business.currency);
+  const clock = (time: string) => formatTime(time, lang, business.clock);
   const name = (s: Service) => (id ? s.nameId : s.nameEn);
-  const article = (key: string) => {
-    const a = articles.find((x) => x.id === key);
+  const articleBody = (articleId: string) => {
+    const a = articles.find((x) => x.id === articleId);
     return a ? (id ? a.bodyId : a.bodyEn) : "";
   };
+  const article = (topic: Topic) => articleBody(playbook.articles[topic]);
 
-  const need = handoffNeed(text) ?? (has(text, INTENT.change) ? "human_request" : null);
+  const need = handoffNeed(text, business.id) ?? (has(text, INTENT.change) ? "human_request" : null);
   if (need) {
-    await executeTool("request_human_handoff", { reason: handoffReason(need, text, lang).slice(0, 200) }, ctx);
-    return has(text, INTENT.change) ? `${article("pembatalan")} ${handoffReply(need, text, lang)}` : handoffReply(need, text, lang);
+    await executeTool("request_human_handoff", { reason: handoffReason(need, text, lang, business.id).slice(0, 200) }, ctx);
+    return has(text, INTENT.change) ? `${article("change")} ${handoffReply(need, text, lang, business.id)}` : handoffReply(need, text, lang, business.id);
   }
 
   const askedForName = Boolean(input.lastReply?.toLowerCase().includes(ASK_NAME[lang].toLowerCase()));
@@ -182,60 +181,57 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     return null;
   };
 
+  const priceText = playbook.notPrice ? text.replace(playbook.notPrice, "") : text;
   // "jam berapa" asks for a time, not a price.
-  const asksPrice = has(text.replace(/\bjam berapa\b/gi, ""), INTENT.price);
-  const bookingNow = has(text, INTENT.booking) || (has(text, INTENT.slots) && !asksPrice);
-  const bookingOpen = input.openMessages.some((m) => has(m, INTENT.booking) || has(m, INTENT.slots));
+  const asksPrice = has(priceText.replace(/\bjam berapa\b/gi, ""), INTENT.price);
+  const asksBooking = (m: string) => has(m, INTENT.booking) || Boolean(playbook.extraBooking?.test(m));
+  const bookingNow = asksBooking(text) || (has(text, INTENT.slots) && !asksPrice);
+  const bookingOpen = BOOKING_QUESTION.test(input.lastReply ?? "") || input.openMessages.some((m) => asksBooking(m) || has(m, INTENT.slots));
   const answersBooking = askedForName || parseTime(text) !== null || parseDate(text, today) !== null || findService(text, services) !== null;
-  const isQuestion = has(text, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment);
+  const isQuestion = has(priceText, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment);
 
   if (bookingNow || (bookingOpen && answersBooking && !isQuestion)) {
     return bookingFlow();
   }
 
   const parts: string[] = [];
-  if (has(text, INTENT.discount)) parts.push(article("promo"));
-  if (has(text, INTENT.price)) {
+  if (has(text, INTENT.discount)) parts.push(article("discount"));
+  if (has(priceText, INTENT.price)) {
     await executeTool("list_services_and_prices", {}, ctx);
     const s = findService(text, services);
     if (s) {
       parts.push(
         id
-          ? `${name(s)} harganya ${formatIdr(s.priceIdr, lang)}, sekitar ${s.durationMin} menit ya kak. ${s.noteId}`
-          : `${name(s)} is ${formatIdr(s.priceIdr, lang)} and takes about ${s.durationMin} minutes. ${s.noteEn}`,
+          ? `${name(s)} harganya ${money(s.price)}, sekitar ${s.durationMin} menit ya kak. ${s.noteId}`
+          : `${name(s)} is ${money(s.price)} and takes about ${s.durationMin} minutes. ${s.noteEn}`,
       );
       await executeTool("update_lead_profile", { service_interest: name(s), urgency: "low", lead_score: 40 }, ctx);
-    } else if (!has(text, INTENT.hours) || /\b(harga|layanan|price|service)/i.test(text)) {
-      parts.push(`${id ? "Ini daftar layanan dan harganya kak:" : "Here are our services and prices:"}\n${services.map((x) => `• ${name(x)}: ${formatIdr(x.priceIdr, lang)}`).join("\n")}`);
+    } else if (!has(text, INTENT.hours) || /\b(harga|layanan|price|service)/i.test(priceText)) {
+      parts.push(`${id ? "Ini daftar layanan dan harganya kak:" : "Here are our services and prices:"}\n${services.map((x) => `• ${name(x)}: ${money(x.price)}`).join("\n")}`);
     }
   }
-  if (has(text, INTENT.hours)) parts.push(article("jam-buka"));
-  if (has(text, INTENT.address)) parts.push(article("alamat"));
-  if (has(text, INTENT.payment)) parts.push(article("pembayaran"));
-  if (has(text, INTENT.insurance)) parts.push(article("asuransi"));
-  if (has(text, INTENT.fasting)) parts.push(article("persiapan-lab"));
+  if (has(text, INTENT.hours)) parts.push(article("hours"));
+  if (has(text, INTENT.address)) parts.push(article("address"));
+  if (has(text, INTENT.payment)) parts.push(article("payment"));
+  for (const q of playbook.extraQuestions) {
+    const body = articleBody(q.article);
+    if (q.pattern.test(text) && !parts.includes(body)) parts.push(body);
+  }
   if (parts.length > 0) {
     const greet = has(text, INTENT.greeting) ? (id ? "Halo kak! " : "Hello! ") : "";
-    const close = has(text, INTENT.price) ? (id ? " Mau sekalian saya cekkan jadwalnya?" : " Shall I check the schedule for you?") : "";
-    return `${greet}${parts.join(parts.some((p) => p.includes("\n")) ? "\n\n" : " ")}${close}`;
+    if (has(priceText, INTENT.price)) parts.push(copy.offerSchedule);
+    return `${greet}${parts.join(parts.some((p) => p.includes("\n")) ? "\n\n" : " ")}`;
   }
 
-  if (has(text, INTENT.thanks)) return id ? "Sama-sama kak, sehat selalu ya!" : "You're welcome, take care!";
+  if (has(text, INTENT.thanks)) return copy.thanks;
   const service = findService(text, services);
   if (service) {
     await executeTool("list_services_and_prices", {}, ctx);
     return id
-      ? `${name(service)} harganya ${formatIdr(service.priceIdr, lang)} kak. ${service.noteId} Mau booking untuk hari apa?`
-      : `${name(service)} is ${formatIdr(service.priceIdr, lang)}. ${service.noteEn} Which day would you like to book?`;
+      ? `${name(service)} harganya ${money(service.price)} kak. ${service.noteId} Mau booking untuk hari apa?`
+      : `${name(service)} is ${money(service.price)}. ${service.noteEn} Which day would you like to book?`;
   }
-  if (has(text, INTENT.greeting)) {
-    return id
-      ? "Halo kak, selamat datang di Klinik Sehat Prima! Mau tanya harga, cek jadwal, atau langsung booking?"
-      : "Hello, welcome to Klinik Sehat Prima! Would you like prices, the schedule, or to book a visit?";
-  }
-  return id
-    ? "Maaf kak, saya belum menangkap maksudnya. Saya bisa bantu info harga, jam buka, alamat, cek jadwal, dan booking. Kalau perlu admin, bilang saja \"minta admin\" ya."
-    : "Sorry, I didn't quite get that. I can help with prices, opening hours, our address, the schedule and bookings. If you'd rather talk to a person, just say \"talk to an admin\".";
+  return has(text, INTENT.greeting) ? copy.welcome : copy.notUnderstood;
 
   async function bookingFlow(): Promise<string> {
     const service = pick((m) => findService(m, services));
@@ -252,7 +248,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
           name: customer,
           service_interest: service ? name(service) : null,
           urgency: date ? "high" : "medium",
-          preferred_time: date ? `${formatDate(date, lang, "short")}${time ? `, ${formatTime(time, lang)}` : ""}` : null,
+          preferred_time: date ? `${formatDate(date, lang, "short")}${time ? `, ${clock(time)}` : ""}` : null,
           lead_score: 40 + (service ? 15 : 0) + (date ? 20 : 0) + (customer ? 15 : 0),
         },
         ctx,
@@ -271,18 +267,18 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
       const r = await executeTool("create_booking", { service_id: service.id, date, time, customer_name: customer }, ctx);
       if (r.ok) {
         const code = String(r.booking_code);
-        const price = formatIdr(Number(r.price_idr), lang);
+        const price = money(Number(r[priceKey(business)]));
         if (r.already_booked) return id ? `Booking itu sudah tercatat kak, kodenya ${code}. Tidak perlu booking ulang ya.` : `That booking is already in our system, code ${code}. No need to book again.`;
         return id
-          ? `Booking berhasil ya kak ${customer}!\n${name(service)}, ${day} jam ${formatTime(time, lang)}\nBiaya ${price}, bayar di klinik\nKode booking: ${code}\nMohon datang 10 menit lebih awal.`
-          : `You're booked, ${customer}!\n${name(service)}, ${day} at ${formatTime(time, lang)}\n${price}, pay at the clinic\nBooking code: ${code}\nPlease arrive 10 minutes early.`;
+          ? `Booking berhasil ya kak ${customer}!\n${name(service)}, ${day} jam ${clock(time)}\nBiaya ${price}, ${copy.paymentNote}\nKode booking: ${code}\n${copy.arrival}`
+          : `You're booked, ${customer}!\n${name(service)}, ${day} at ${clock(time)}\n${price}, ${copy.paymentNote}\nBooking code: ${code}\n${copy.arrival}`;
       }
       const free = Array.isArray(r.available_times) ? (r.available_times as string[]) : [];
       const why = r.error === "slot_taken" ? (id ? `sudah penuh` : `is already full`) : id ? `tidak ada di jadwal` : `is not on the schedule`;
-      if (free.length === 0) return id ? `Maaf kak, jadwal ${day} jam ${formatTime(time, lang)} ${why}. Mau coba hari lain?` : `Sorry, ${formatTime(time, lang)} on ${day} ${why}. Would another day work?`;
+      if (free.length === 0) return id ? `Maaf kak, jadwal ${day} jam ${clock(time)} ${why}. Mau coba hari lain?` : `Sorry, ${clock(time)} on ${day} ${why}. Would another day work?`;
       return id
-        ? `Maaf kak, ${day} jam ${formatTime(time, lang)} ${why}. Yang masih kosong: ${free.map((t) => formatTime(t, lang)).join(", ")}. Mau pilih yang mana?`
-        : `Sorry, ${formatTime(time, lang)} on ${day} ${why}. Still free: ${free.join(", ")}. Which one would you like?`;
+        ? `Maaf kak, ${day} jam ${clock(time)} ${why}. Yang masih kosong: ${free.map(clock).join(", ")}. Mau pilih yang mana?`
+        : `Sorry, ${clock(time)} on ${day} ${why}. Still free: ${free.map(clock).join(", ")}. Which one would you like?`;
     }
 
     const r = await executeTool("check_available_slots", { service_id: service.id, date, period }, ctx);
@@ -291,17 +287,17 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     if (time) {
       if (free.includes(time) && inPeriod(time, period)) {
         ctx.offer = null;
-        return id ? `Jam ${formatTime(time, lang)} masih kosong kak. Booking-nya ${ASK_NAME.id} ya?` : `${formatTime(time, lang)} is free. ${ASK_NAME.en.replace(/^w/, "W")} on the booking?`;
+        return id ? `Jam ${clock(time)} masih kosong kak. Booking-nya ${ASK_NAME.id} ya?` : `${clock(time)} is free. ${ASK_NAME.en.replace(/^w/, "W")} on the booking?`;
       }
       return id
-        ? `Maaf kak, jam ${formatTime(time, lang)} tidak tersedia. Yang masih kosong ${day}: ${free.map((t) => formatTime(t, lang)).join(", ") || "tidak ada"}. Mau pilih yang mana?`
-        : `Sorry, ${formatTime(time, lang)} is not available. Still free on ${day}: ${free.join(", ") || "none"}. Which one would you like?`;
+        ? `Maaf kak, jam ${clock(time)} tidak tersedia. Yang masih kosong ${day}: ${free.map(clock).join(", ") || "tidak ada"}. Mau pilih yang mana?`
+        : `Sorry, ${clock(time)} is not available. Still free on ${day}: ${free.map(clock).join(", ") || "none"}. Which one would you like?`;
     }
     const times = free.length ? free : others;
     if (times.length === 0) return id ? `Maaf kak, ${day} sudah penuh. Mau coba hari lain?` : `Sorry, ${day} is fully booked. Would another day work?`;
     const hello = customer ? (id ? `Ada kak ${customer}! ` : `Yes, ${customer}! `) : "";
     return id
-      ? `${hello}Slot ${name(service)} yang kosong ${day}: jam ${times.map((t) => formatTime(t, lang)).join(", ")}. Mau pilih jam berapa?`
-      : `${hello}Free ${name(service)} times on ${day}: ${times.join(", ")}. Which one works for you?`;
+      ? `${hello}Slot ${name(service)} yang kosong ${day}: jam ${times.map(clock).join(", ")}. Mau pilih jam berapa?`
+      : `${hello}Free ${name(service)} times on ${day}: ${times.map(clock).join(", ")}. Which one works for you?`;
   }
 }

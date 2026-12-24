@@ -1,8 +1,9 @@
 import { cn } from "@/lib/core/cn";
+import type { Business, BusinessId } from "../businesses";
 import type { ConversationStatus } from "../schema";
 
-const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" });
-export const clockTime = (iso: string) => clock.format(new Date(iso));
+export const clockTime = (iso: string, b: Business) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: b.timeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
 export const STATUS_STYLE: Record<ConversationStatus, { pill: string; dot: string }> = {
   ai_active: { pill: "border-emerald-200 bg-emerald-50 text-emerald-900", dot: "bg-emerald-600" },
@@ -21,8 +22,23 @@ export function StatusPill({ status, label, className }: { status: ConversationS
   );
 }
 
+export function BusinessMark({ business, className }: { business: BusinessId; className?: string }) {
+  return business === "plumber-au" ? <PlumberMark className={className} /> : <ClinicMark className={className} />;
+}
+
+/** The plumber's mark: a tap with a drop under it. */
+function PlumberMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 40 40" className={className} aria-hidden>
+      <rect width="40" height="40" rx="11" fill="var(--color-brand)" />
+      <path d="M12 8h12v3h-4.500v3H24a7 7 0 0 1 7 7v2h-6v-2a1.500 1.500 0 0 0-1.500-1.500H8V14h8.500v-3H12z" fill="#fff" />
+      <path d="M28 25.500c2 2.600 3 4 3 5.300a3 3 0 0 1-6 0c0-1.300 1-2.700 3-5.300z" fill="#9fd0f5" />
+    </svg>
+  );
+}
+
 /** The clinic's mark: a cross with a leaf cut out of it. */
-export function ClinicMark({ className }: { className?: string }) {
+function ClinicMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 40 40" className={className} aria-hidden>
       <rect width="40" height="40" rx="11" fill="var(--color-brand)" />

@@ -8,11 +8,10 @@ export const MAX_TOOL_ROUNDS = 3;
 /** Second cap: a model may ask for several tools in one round, and a provider fallback restarts the turn. */
 export const MAX_TOOL_CALLS_PER_TURN = 8;
 export const BOOKING_DAYS = 5;
-export const SLOT_TIMES = ["08:00", "09:00", "10:00", "13:00", "15:00", "18:00"] as const;
-export const RESOURCES = ["gigi", "umum", "fisio"] as const;
 
 export type Lang = "id" | "en";
-export type Resource = (typeof RESOURCES)[number];
+/** A team with its own calendar; businesses.ts lists which ones a business has. */
+export type Resource = string;
 export type ConversationStatus = "ai_active" | "handoff_requested" | "human_active" | "resolved";
 export type Urgency = "low" | "medium" | "high";
 export type Period = "morning" | "afternoon" | "evening";
@@ -68,7 +67,8 @@ export interface Service {
   resource: Resource;
   nameId: string;
   nameEn: string;
-  priceIdr: number;
+  /** Whole units of the business's currency. */
+  price: number;
   durationMin: number;
   noteId: string;
   noteEn: string;
@@ -168,9 +168,10 @@ export interface BookingView {
   code: string;
   customerName: string;
   serviceId: string;
+  resource: Resource;
   serviceNameId: string;
   serviceNameEn: string;
-  priceIdr: number;
+  price: number;
   date: string;
   time: string;
   status: "confirmed";

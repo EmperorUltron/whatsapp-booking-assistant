@@ -11,7 +11,8 @@ import * as llm from "@/lib/core/llm";
 import type { ToolLoopGenerator, ToolLoopRequest } from "@/lib/core/llm";
 import { resetMemoryRateLimiter } from "@/lib/core/rate-limit";
 import { handleCustomerMessage } from "@/features/wa-cs/agent";
-import { addDays, jakartaToday } from "@/features/wa-cs/dates";
+import { BUSINESSES } from "@/features/wa-cs/businesses";
+import { addDays, localToday } from "@/features/wa-cs/dates";
 import * as db from "@/features/wa-cs/db-queries";
 import type { Snapshot } from "@/features/wa-cs/schema";
 import { seedWa } from "@/features/wa-cs/seed";
@@ -25,6 +26,8 @@ vi.mock("@/lib/core/llm", async (original) => {
 });
 const router = vi.mocked(llm.runToolLoop);
 
+const klinik = BUSINESSES.klinik;
+const jakartaToday = () => localToday(klinik.timeZone);
 const tomorrow = () => addDays(jakartaToday(), 1);
 
 /** A scripted "model": runs the given tool calls through the real tool set, then answers. */
@@ -37,7 +40,7 @@ function scripted(script: (tools: (name: string, args: unknown) => Promise<Recor
 }
 
 async function sessionId(): Promise<string> {
-  return (await db.createSession()).guestSessionId;
+  return (await db.createSession("klinik")).guestSessionId;
 }
 
 beforeAll(async () => {
@@ -61,7 +64,7 @@ describe("(a) prices and FAQ come from the database", () => {
         return "Ada beberapa layanan kak.";
       }),
     });
-    const rows = await query<{ id: string; price_idr: number }>("SELECT id, price_idr FROM wa_services ORDER BY sort");
+    const rows = await query<{ id: string; price_idr: number }>("SELECT id, price_idr FROM wa_services WHERE business_id = 'klinik' ORDER BY sort");
     expect(listed.map((s) => [s.service_id, s.price_idr])).toEqual(rows.map((r) => [r.id, r.price_idr]));
   });
 
@@ -93,7 +96,7 @@ describe("(b) create_booking is atomic and returns a committed code", () => {
     const second = await v.send(buttons[1]!.text);
     const { bookings, slots } = await v.bookings();
     expect(bookings).toHaveLength(1);
-    expect(bookings[0]).toMatchObject({ customerName: "Budi", serviceId: "scaling-gigi", priceIdr: 350000, date: tomorrow(), time: "10:00" });
+    expect(bookings[0]).toMatchObject({ customerName: "Budi", serviceId: "scaling-gigi", price: 350000, date: tomorrow(), time: "10:00" });
     expect(bookings[0]!.code).toMatch(/^KSP-[A-Z0-9]{6}$/);
     expect(lastAi(second.snapshot).body).toContain(bookings[0]!.code);
     expect(slots.find((s) => s.resource === "gigi" && s.date === tomorrow() && s.time === "10:00")?.available).toBe(false);
@@ -101,7 +104,7 @@ describe("(b) create_booking is atomic and returns a committed code", () => {
   });
 
   it("the model cannot pass a price, a session id or a past date", async () => {
-    const ctx = createToolContext(await sessionId(), "id", await db.listServices());
+    const ctx = createToolContext(await sessionId(), klinik, "id", await db.listServices("klinik"));
     const run = (args: unknown) => (buildToolSet(ctx).create_booking!.execute as unknown as (a: unknown) => Promise<Record<string, unknown>>)(args);
     const base = { service_id: "scaling-gigi", date: tomorrow(), time: "10:00", customer_name: "Budi" };
     expect(await run({ ...base, price_idr: 0 })).toMatchObject({ ok: false, error: "invalid_arguments" });
@@ -398,7 +401,7 @@ describe("(g) consumption limits", () => {
   const textStep = (text: string) => ({ content: [{ type: "text" as const, text }], finishReason: { unified: "stop" as const, raw: undefined }, usage, warnings: [] });
 
   it("a model stuck on tools gets 3 rounds, then one step with tools switched off", async () => {
-    const ctx = createToolContext(await sessionId(), "id", await db.listServices());
+    const ctx = createToolContext(await sessionId(), klinik, "id", await db.listServices("klinik"));
     const choices: (string | undefined)[] = [];
     const model = new MockLanguageModelV4({
       doGenerate: async (o) => {
@@ -414,7 +417,7 @@ describe("(g) consumption limits", () => {
   });
 
   it("a retried 503 in the middle of a turn does not repeat finished tool calls", async () => {
-    const ctx = createToolContext(await sessionId(), "id", await db.listServices());
+    const ctx = createToolContext(await sessionId(), klinik, "id", await db.listServices("klinik"));
     let calls = 0;
     const model = new MockLanguageModelV4({
       doGenerate: async () => {
@@ -431,7 +434,7 @@ describe("(g) consumption limits", () => {
 
   it("a service id in the lead profile is stored as the service name", async () => {
     const id = await sessionId();
-    const ctx = createToolContext(id, "id", await db.listServices());
+    const ctx = createToolContext(id, klinik, "id", await db.listServices("klinik"));
     await executeTool("update_lead_profile", { service_interest: "scaling-gigi", lead_score: 50 }, ctx);
     expect((await db.getLead(id)).interest).toBe("Scaling Gigi");
   });

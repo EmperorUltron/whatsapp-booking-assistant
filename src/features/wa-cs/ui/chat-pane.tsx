@@ -3,15 +3,16 @@
 import { Banknote, CalendarCheck, Check, CheckCheck, Headset, SendHorizontal, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { cn } from "@/lib/core/cn";
+import type { Business } from "../businesses";
 import { MAX_MESSAGE_CHARS, type ChatMessage, type Lang } from "../schema";
 import type { Dict, QuickPrompt } from "./i18n";
-import { clockTime, ClinicMark } from "./shared";
+import { BusinessMark, clockTime } from "./shared";
 import { Turnstile } from "./turnstile";
 import type { WaDemoState } from "./use-wa-demo";
 
 const PROMPT_ICON: Record<QuickPrompt["id"], typeof Banknote> = { price: Banknote, booking: CalendarCheck, human: Headset, attack: ShieldAlert };
 
-export function ChatPane({ demo, t, lang, turnstileSiteKey }: { demo: WaDemoState; t: Dict; lang: Lang; turnstileSiteKey?: string }) {
+export function ChatPane({ demo, business, t, lang, turnstileSiteKey }: { demo: WaDemoState; business: Business; t: Dict; lang: Lang; turnstileSiteKey?: string }) {
   const { snapshot, pending } = demo;
   const [input, setInput] = useState("");
   const [token, setToken] = useState<string | undefined>();
@@ -50,9 +51,9 @@ export function ChatPane({ demo, t, lang, turnstileSiteKey }: { demo: WaDemoStat
   return (
     <section aria-label={t.panes.chat} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-wa-bar px-4">
-        <ClinicMark className="h-10 w-10 shrink-0" />
+        <BusinessMark business={business.id} className="h-10 w-10 shrink-0" />
         <div className="min-w-0">
-          <h2 className="truncate text-[15px] font-semibold leading-tight">Klinik Sehat Prima</h2>
+          <h2 className="truncate text-[15px] font-semibold leading-tight">{business.name}</h2>
           <p className={cn("truncate text-xs", aiTyping || status === "human_active" ? "font-medium text-wa" : "text-muted")} aria-live="polite">
             {presence}
           </p>
@@ -100,6 +101,7 @@ export function ChatPane({ demo, t, lang, turnstileSiteKey }: { demo: WaDemoStat
               <Bubble
                 key={m.id}
                 message={m}
+                business={business}
                 t={t}
                 first={messages[i - 1]?.role !== m.role}
                 read={lastOtherId > m.id}
@@ -211,6 +213,7 @@ function SystemChip({ text }: { text: string }) {
 
 function Bubble({
   message: m,
+  business,
   t,
   first,
   read,
@@ -218,6 +221,7 @@ function Bubble({
   onButton,
 }: {
   message: ChatMessage;
+  business: Business;
   t: Dict;
   first: boolean;
   read: boolean;
@@ -239,7 +243,7 @@ function Bubble({
         ) : null}
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.body}</p>
         <p className="-mb-0.5 flex items-center justify-end gap-1 text-[11px] leading-4 text-[#667781]">
-          <time dateTime={m.createdAt}>{clockTime(m.createdAt)}</time>
+          <time dateTime={m.createdAt}>{clockTime(m.createdAt, business)}</time>
           {mine ? <CheckCheck className={cn("h-3.5 w-3.5", read && "text-wa-tick")} aria-hidden /> : null}
         </p>
       </div>

@@ -49,6 +49,13 @@
   }
 }
 
+/* The Sydney plumber: same layout, its own blue. */
+[data-business="plumber-au"] {
+  --color-brand: #1d5a8c;
+  --color-brand-deep: #14426a;
+  --color-brand-soft: #e4eef7;
+}
+
 body {
   font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
   color: var(--color-ink);
