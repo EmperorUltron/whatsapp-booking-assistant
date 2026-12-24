@@ -168,7 +168,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
       [
         String.raw`\bburst(ing|ed|s)?\b|\bflood(ed|ing|s)?\b|\bsew(age|erage)\b|\boverflow(ed|ing|s)?\b|\bgushing\b|\b(emergency|urgent(ly)?)\b`,
         near("sewer", String.raw`back\w*|block\w*|broke\w*|leak\w*|smell\w*|crack\w*|collaps\w*`, 25),
-        near("pipes?|hoses?|taps?|valves?", String.raw`explod\w*|blew|blown`, 20),
+        near("pipes?|hoses?|taps?|valves?|toilets?", String.raw`explod\w*|blew|blown`, 40),
         near("pipes?", String.raw`broke\w*|busted|snapped|cracked`, 15),
         String.raw`\bwater\b${gap(40)}\b(pouring|everywhere|spraying|all over|through the (ceiling|roof|wall|floor))\b`,
         String.raw`\b(pouring|spraying)\b${gap(30)}\bwater\b`,
@@ -187,7 +187,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
     emergencies: [
       {
         pattern:
-          /\b(on|caught|catching) fire\b|\b(there's|there is|is) (a |an )?(big |small |electrical |house )?fire\b(?!place)|(?<!\b(gas|wood|log|open) )\bfire (started|broke out|in (the|my|our))\b|\b(house|kitchen|laundry|garage|roof|heater|unit|system|cooktop|stove|oven|outlet|power ?point|switch\w*|wall|wiring)\b[^.?!\n]{0,12}\b(is|started|starts|it's) (smoking|burning)\b|\b(house|kitchen|laundry|garage|bathroom|roof|electrical|electric) fire\b(?! (last|\w+ years? ago))|^\s*fire\b(?!place)|(?<!\b(not|don't|no|you|he|she|they|we|i|allowed to|wants? to|likes? to) )\bsmoke\b(?! (alarm|detector|test))|(?<!\bpilot )\bflames?\b(?! (is |has |keeps? |just )?(going |goes |gone |went |blowing )?out\b(?! (of|the|from))| won't (stay|light))|\bexplosion\b|(?<!\b(bills?|pipes?|hoses?|taps?|valves?)\b[^.?!\n]{0,20})\b(explod\w*|blew up)\b|\balight\b|\bburning (smell|odou?r)\b|\bsmell\w*[^.?!\n]{0,15}\bburn(ing|t)\b|\bflames? (coming|shooting|everywhere)\b/i,
+          /\b(on|caught|catching) fire\b|\b(there's|there is|is) (a |an )?(big |small |electrical |house )?fire\b(?!place)|(?<!\b(gas|wood|log|open) )\bfire (started|broke out|in (the|my|our))\b|\b(house|kitchen|laundry|garage|roof|heater|unit|system|cooktop|stove|oven|outlet|power ?point|switch\w*|wall|wiring)\b[^.?!\n]{0,12}\b(is|started|starts|it's) (smoking|burning)\b|\b(house|kitchen|laundry|garage|bathroom|roof|electrical|electric) fire\b(?! (last|\w+ years? ago))|^\s*fire\b(?!place)|(?<!\b(not|don't|no|you|he|she|they|we|i|allowed to|wants? to|likes? to) )\bsmoke\b(?! (alarm|detector|test))|\bflames\b|(?<!\bpilot )\bflame\b(?! (is |has |keeps? |just )?(going |goes |gone |went |blowing )?out\b| won't (stay|light))|\bexplosion\b|\b(heater|boiler|cylinder|oven|stove|cooktop|gas (?!bills?\b)\w+)\b[^.?!\n]{0,15}\b(explod\w*|blew up)\b|(?<!\b(bills?|prices?|costs?|usage|pipes?|hoses?|taps?|valves?|toilets?)\b[^.?!\n]{0,40})\b(explod\w*|blew up)\b(?!.*\bwater\b(?! (heater|tank|unit|system)))|(?<!\bpilot (light )?is )\balight\b|\bburning (smell|odou?r)\b|\bsmell\w*[^.?!\n]{0,15}\bburn(ing|t)\b|\bflames? (coming|shooting|everywhere)\b/i,
         reply: { en: "Get everyone out now, stay out, and call Triple Zero (000) from outside. I've also flagged this chat to our team." },
       },
       {
@@ -198,7 +198,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
             String.raw`\b(can't|cannot|couldn't|won't|unable to)\b${gap(12)}\b(turn|shut|switch)\w*\b${gap(20)}\bgas\b|\bgas\b${gap(20)}\bwon't (turn|shut|switch) off\b`,
             String.raw`\bgas( is| was|'s)? (coming|pouring|blowing|filling|everywhere)\b|\bfull of gas\b`,
             near("gas|pipe|meter|heater|cooktop|stove|bottle", String.raw`hiss\w*`, 40),
-            near("gas|heater|cooktop|stove", String.raw`dizz\w*|headaches?|head (hurts|aches)|nause\w*|sick(?! of\b)|ill|vomit\w*|drowsy|light-?headed`, 40),
+            near("gas|heater|cooktop|stove", String.raw`dizz\w*|headaches?|head (hurts|aches)|nause\w*|sick(?! of\b)|(is|are|am|making|makes|made|got|fell|feel\w*) (\w+ ){0,2}ill|vomit\w*|drowsy|light-?headed`, 40),
             String.raw`\bgassy\b|\brotten eggs?\b|\bcarbon monoxide\b|\bco (alarm|detector)\b`,
           ].join("|"),
           "i",
