@@ -146,7 +146,7 @@ describe("safety net for urgent and dangerous jobs", () => {
   it.each(["I can smell gas in the kitchen", "There's a gas leak!", "smells like rotten eggs near the heater", "There's a hissing sound coming from the gas meter", "strong gassy smell outside", "my carbon monoxide alarm is going off", "How much to fix a gas leak?",
     "do you guys come out, i smell gas and its urgent", "Is there someone available, I smell gas and it's an emergency", "Is there anyone there, gas leak, emergency", "Do you test for gas leaks? I can smell it in the kitchen", "do you check for gas leaks, my kitchen stinks",
     "I smell gas and the heater is sparking", "strong gas smell and there are sparks from the power point", "I hit a gas pipe with a shovel", "We smelt gas last night", "There's a strong smell of LPG", "my carbon monoxide alarm says 80ppm", "I cant turn the gas off", "I get headaches when the heater is on",
-    "My gas water heater is leaking and I feel dizzy", "The gas hot water system is leaking, we can all smell it", "gas is coming out of the pipe", "house is full of gas", "we are sick from the gas", "the kids got sick after we turned the gas heater on", "my wife is sick, I think it's the gas heater", "my whole family is sick and the gas heater is on", "gas fumes in the garage", "my head hurts whenever the gas heater runs", "gas pipe came off the wall and it's hissing", "the gas heater is making us sick",
+    "My gas water heater is leaking and I feel dizzy", "The gas hot water system is leaking, we can all smell it", "gas is coming out of the pipe", "house is full of gas", "we are sick from the gas", "the kids got sick after we turned the gas heater on", "my wife is sick, I think it's the gas heater", "my whole family is sick and the gas heater is on", "gas fumes in the garage", "my head hurts whenever the gas heater runs", "we've all been ill since we turned the gas heater on", "I'm ill and I think it's the gas heater", "we're all ill, could it be the gas heater?", "my wife was ill after using the gas stove", "gas pipe came off the wall and it's hissing", "the gas heater is making us sick",
   ])("gas: %s", (t) => {
     expect(answer(t)).toContain("131 909");
   });
@@ -156,14 +156,14 @@ describe("safety net for urgent and dangerous jobs", () => {
   });
   it.each(["my husband is unconscious in the laundry", "he isn’t breathing", "he isnt breathing", "she stopped breathing", "I can't breathe", "my dad has collapsed", "I burnt my hand badly on the hot water", "my son collapsed", "she's not responding"])("a person in trouble: %s", (t) =>
     expect(answer(t)).toMatch(/^Please call Triple Zero \(000\) now/));
-  it.each(["The cooktop is sparking and there's a fire", "hot water unit is on fire", "smoke is coming out of the heater", "I smell gas and the wall is on fire", "there is smoke in the laundry", "smoke from the hot water system", "burning smell from the power point", "kitchen fire", "flames from the hot water system", "I can see flames", "flames going up the wall", "orange flames from the heater", "there's flames out of the heater", "the heater started to smoke", "the outlet is starting to smoke", "the water heater exploded", "there are flames blowing out of the gas heater", "flames blowing out of the heater", "flames blowing out under the gas heater", "there are flames blowing out everywhere from the heater", "the pipe on the gas heater exploded", "the hot water tank just blew up", "something exploded in the laundry", "the boiler exploded", "my heater caught alight", "flames won't go out", "flames out the back of the heater", "electrical fire", "gas explosion", "Fire!", "my house is burning"])("fire: %s", (t) => expect(answer(t)).toMatch(/^Get everyone out now/));
+  it.each(["The cooktop is sparking and there's a fire", "hot water unit is on fire", "smoke is coming out of the heater", "I smell gas and the wall is on fire", "there is smoke in the laundry", "smoke from the hot water system", "burning smell from the power point", "kitchen fire", "flames from the hot water system", "I can see flames", "flames going up the wall", "orange flames from the heater", "there's flames out of the heater", "the heater started to smoke", "the outlet is starting to smoke", "the water heater exploded", "there are flames blowing out of the gas heater", "flames blowing out of the heater", "flames blowing out under the gas heater", "There's a flame blowing out of my gas heater", "flame blowing out the front of my hot water system", "The flame is blowing out the back of the cooktop", "the hot water unit has blown up", "there are flames blowing out everywhere from the heater", "the pipe on the gas heater exploded", "the hot water tank just blew up", "something exploded in the laundry", "the boiler exploded", "my heater caught alight", "flames won't go out", "flames out the back of the heater", "electrical fire", "gas explosion", "Fire!", "my house is burning"])("fire: %s", (t) => expect(answer(t)).toMatch(/^Get everyone out now/));
 
   it.each([
     "A pipe burst in the laundry", "pipe has bursted", "busted pipe under the sink, water all over", "A pipe broke and water is going all over the floor", "Bathroom is flooding", "sewage coming up the shower", "poo is coming up through the shower",
     "water everywhere", "the ceiling is leaking", "Water is dripping from the ceiling", "There's a leak in my ceiling", "I can’t turn the tap off", "can't turn off the tap", "cannot shut the water off", "the tap won't turn off",
     "It's an emergency", "Do you have an emergency plumber available right now?", "Not an emergency but there's water everywhere",
     "How much for an emergency plumber, my kitchen is flooding", "is there a plumber free my pipe burst", "how much to fix a burst pipe, its flooding my house", "do you have a plumber available my toilet is overflowing",
-    "Is there someone who can come, sewage is in my shower", "Do you do emergency jobs? My bathroom is flooding", "cant turn the water off", "tap wont turn off", "I can't stop the water", "Can you fix a burst pipe?", "sewer is backing up", "the flexi hose blew up and there's water everywhere", "the pipe exploded under the sink", "the pipe under my bathroom sink just exploded", "the toilet exploded and water is everywhere", "washing machine exploded, water all over the laundry",
+    "Is there someone who can come, sewage is in my shower", "Do you do emergency jobs? My bathroom is flooding", "cant turn the water off", "tap wont turn off", "I can't stop the water", "Can you fix a burst pipe?", "sewer is backing up", "the flexi hose blew up and there's water everywhere", "the pipe exploded under the sink", "the pipe under my bathroom sink just exploded", "the toilet exploded and water is everywhere", "the sink exploded with water", "washing machine exploded, water all over the laundry",
   ])("urgent: %s", (t) => {
     expect(handoffNeed(t, "plumber-au")).toBe("safety");
     expect(answer(t)).toBeNull();
@@ -175,7 +175,7 @@ describe("safety net for urgent and dangerous jobs", () => {
     "It's not urgent, just a dripping tap", "Not an emergency, can I book for tomorrow?", "Do you charge extra for emergency call outs?", "Is there an after hours emergency plumber?", "Do you fix burst pipes and how much?",
     "Hi, do you do gas leak checks? What's the price?", "how do you check for gas leaks?", "do you test for gas leaks?", "What does a gas leak smell like?", "I need a sewer inspection", "My gas heater is broken",
     "call me Dave", "just call me Dave", "will the plumber call me before arriving?", "Do you service gas fires?", "Do you check smoke alarms?", "We have gas hot water and want to switch to electric", "My tap is leaking, can we switch to Friday", "where is the hot water switch", "I'm sick of my gas heater not working",
-    "My hot water heater is broken and I'm sick of cold showers", "can the plumber not smoke in the house", "we had a house fire last year and need new pipes", "I won't wake up before 9, book 11am", "The pilot flame keeps going out", "the water is light brown", "my water bill blew up this quarter", "my gas bill blew up", "prices have exploded", "my water usage exploded this quarter", "the pilot is alight but no hot water", "ill take the gas heater service tomorrow", "ill book the gas check for tomorrow", "When is the gas fitter coming?",
+    "My hot water heater is broken and I'm sick of cold showers", "can the plumber not smoke in the house", "we had a house fire last year and need new pipes", "I won't wake up before 9, book 11am", "The pilot flame keeps going out", "The flame keeps going out", "the flame goes out when I turn the tap on", "the water is light brown", "my water bill blew up this quarter", "my gas bill blew up", "prices have exploded", "my water usage exploded this quarter", "the pilot is alight but no hot water", "ill take the gas heater service tomorrow", "ill book the gas check for tomorrow", "When is the gas fitter coming?",
   ])("ordinary: %s", (t) => {
     expect(handoffNeed(t, "plumber-au")).toBeNull();
   });
@@ -257,7 +257,7 @@ describe("rule mode answers common questions", () => {
   });
 
   it.each([
-    ["plumber-au", "en", ["Leaking tap tomorrow", "1pm"], ["no thanks", "ok thanks", "not sure yet", "let me think about it", "sorry changed my mind", "yep that works", "nah", "forget it", "too expensive", "leave it", "stop", "hold on", "sounds good", "perfect", "Great", "book it", "hello", "Friday", "another time", "doesn't matter", "yes mate", "blocked sink", "whatever you reckon", "thank you", "Thank You", "no worries", "correct", "Hot Water"]],
+    ["plumber-au", "en", ["Leaking tap tomorrow", "1pm"], ["no thanks", "ok thanks", "not sure yet", "let me think about it", "sorry changed my mind", "yep that works", "nah", "forget it", "too expensive", "leave it", "stop", "hold on", "sounds good", "perfect", "Great", "book it", "hello", "Friday", "another time", "doesn't matter", "yes mate", "blocked sink", "whatever you reckon", "thank you", "Thank You", "no worries", "correct", "Hot Water", "After Christmas", "It's TBC", "MAYBE LATER", "Skip It"]],
     ["klinik", "id", ["Scaling gigi besok", "jam 1 siang"], ["nanti dulu ya", "ok makasih", "tidak jadi", "oke", "siap", "ga usah", "lain kali", "kemahalan"]],
   ] as const)("only a name books, when a name was asked for (%s)", async (business, lang, start, refusals) => {
     for (const refusal of refusals) {
@@ -306,6 +306,40 @@ describe("rule mode answers common questions", () => {
     ["klinik", "Is there a slot tomorrow at 13:00 for dental scaling? My name is Karen"],
   ] as const)("a first message without a clear request to book is not booked (%s: %s)", async (business, text) => {
     const { guestSessionId: id } = await db.createSession(business);
+    await handleCustomerMessage(id, text, "en");
+    expect((await db.getBookings(id)).bookings).toEqual([]);
+  });
+
+  const offer = prompt("booking");
+  it.each(["7am is too early", "11am is too late", "11am doesn't suit", "I can’t do 11am", "not 7am", "7am won't work", "I'm busy at 11am", "neither, 11am clashes", "is 1pm available?", "what about 1pm?", "anything after 11am?", "11am or 7am, which is better?", "maybe 11am, need to check", "I'll check if 11am works"])(
+    "a doubt or question about an offered time does not book it: %s",
+    async (text) => {
+      const id = await newSession();
+      for (const m of [offer, text]) await handleCustomerMessage(id, m, "en");
+      expect((await db.getBookings(id)).bookings).toEqual([]);
+    },
+  );
+  it.each(["11am", "11am please", "I'll take 11am", "11:00 am works for me", "yes, 11am", "let's do 11am thanks", "11"])("a plain choice of an offered time books it: %s", async (text) => {
+    const id = await newSession();
+    for (const m of [offer, text]) await handleCustomerMessage(id, m, "en");
+    expect((await db.getBookings(id)).bookings.map((b) => [b.customerName, b.time])).toEqual([["Sam", "11:00"]]);
+  });
+  it("a refused time is left out of the next offer", async () => {
+    const id = await newSession();
+    for (const m of [offer, "7am is too early"]) await handleCustomerMessage(id, m, "en");
+    const { body } = lastAi((await db.getSnapshot(id)) as Snapshot);
+    expect(body).toContain("11:00 am");
+    expect(body).not.toContain("7:00 am");
+  });
+  it("the clinic books a plain choice in Indonesian, and not a doubt", async () => {
+    for (const [text, n] of [["jam 10 aja kak", 1], ["jam 8 kepagian", 0], ["jam 10 bisa?", 0]] as const) {
+      const { guestSessionId: id } = await db.createSession("klinik");
+      for (const m of ["Mau booking scaling gigi besok atas nama Budi", text]) await handleCustomerMessage(id, m, "id");
+      expect((await db.getBookings(id)).bookings, text).toHaveLength(n);
+    }
+  });
+  it.each(["I won't book a leaking tap tomorrow at 1pm, name is Karen", "I might book a leaking tap tomorrow at 1pm, name is Karen", "Do I need an appointment for a leaking tap tomorrow at 1pm? Name is Karen"])("not a request to book: %s", async (text) => {
+    const id = await newSession();
     await handleCustomerMessage(id, text, "en");
     expect((await db.getBookings(id)).bookings).toEqual([]);
   });
