@@ -22,7 +22,7 @@ A customer-service assistant that plays two fictional businesses: a plumber in S
 | Always goes to a person | Gas smell, electric shock, burst pipe, flooding, sewage | Symptoms, medicine questions |
 | Calendars | Plumbing & drains, gas & hot water | Dentist, GP & lab, physiotherapy |
 
-The lock, booking transaction, tools and reply checks are the same code. A business is an entry in `businesses.ts` and `playbooks.ts`, two seed files and its interface texts. All prices are made up. The tap, drain, toilet and call-out prices sit inside the ranges in public Australian cost guides (such as [Yellow Pages](https://www.yellowpages.com.au/articles/plumbers-gasfitters/australian-plumbing-cost-guide), checked 2026-12-24); the hot water and gas check prices were not compared with one.
+The lock, booking transaction, tools and reply checks are the same code. A business is an entry in `businesses.ts` and `playbooks.ts`, two seed files and its interface texts. All prices are made up.
 
 ## What to click
 
@@ -83,7 +83,7 @@ src/features/wa-cs/       all domain logic for this demo
   ui/                     split-screen interface, ID/EN texts
 src/app/api/wa/           session, messages, send, bookings, reset, admin/*, link, webhook
 seed/wa-cs/               fictional services and articles, one folder per added business
-tests/                    200 tests against a real Postgres
+tests/                    265 tests against a real Postgres
 ```
 
 ## OWASP Top 10 for LLM Applications (2026)
@@ -96,7 +96,7 @@ tests/                    200 tests against a real Postgres
 | LLM04 Supply Chain | Lockfile committed; `npm audit --omit=dev` reported 0 vulnerabilities on 2026-12-22 | `package-lock.json` |
 | LLM05 Data and Model Poisoning | Services and articles come only from this repo's seed files | `seed/wa-cs/` |
 | LLM06 Unbounded Consumption | 12 messages per minute per IP, 400 characters, 3 tool rounds, 8 tool calls per turn, output cap, timeouts | `rate-limit.ts`, `llm.ts`, `schema.ts` |
-| LLM07 Misinformation | A reply containing an unknown price, an unknown booking code or a booking that does not exist is replaced with database facts; medical and urgent-job messages always get a fixed reply and go to an admin | `guard.ts`, `agent.ts` |
+| LLM07 Misinformation | A reply containing an unknown price, an unknown booking code or a booking that does not exist is replaced with database facts; messages that match the medical or urgent-job word lists get a fixed reply and go to an admin | `guard.ts`, `agent.ts` |
 | LLM08 Hidden Context Exposure | Rules are enforced in SQL and code; the prompt holds no secret; replies that mention tool names or tags are replaced | `state-machine.ts`, `guard.ts` |
 | LLM09 Vector and Embedding Weaknesses | Not applicable, no vector search | |
 | LLM10 Improper Output Handling | Tool arguments validated with zod; chat shown as React text, never HTML | `schema.ts`, `ui/` |
