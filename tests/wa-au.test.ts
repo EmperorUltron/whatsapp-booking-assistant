@@ -416,8 +416,8 @@ describe("rule mode answers common questions", () => {
   });
 
   it.each([
-    ["plumber-au", "en", sam, "7:00 am", "11:00 am", ["I can't do 7am", "7am is too early", "I'm busy at 7am", "7am won't work for me", "not 7am", "7am clashes with work"], ["11am is better", "11am please", "can you book me in at 11am", "I'd like 11am", "I can do 11am", "make it 11am", "I want 11am", "can we do 11am", "let's go with 11am", "11am instead"], [", ", " so ", " and ", " "]],
-    ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "08.00", "10.00", ["jam 8 gak bisa", "jam 8 kepagian", "jangan jam 8", "gak bisa jam 8", "bukan jam 8"], ["jam 10 aja", "booking jam 10 aja", "bisa jam 10", "mau jam 10", "saya pilih jam 10", "maunya jam 10", "jam 10 lebih cocok"], [", ", " jadi ", " dan ", " "]],
+    ["plumber-au", "en", sam, "7:00 am", "11:00 am", ["I can't do 7am", "7am is too early", "I'm busy at 7am", "7am won't work for me", "not 7am", "7am clashes with work", "I've got a meeting at 7am so I can't"], ["11am is better", "11am please", "can you book me in at 11am", "I'd like 11am", "I can do 11am", "make it 11am", "I want 11am", "can we do 11am", "let's go with 11am", "11am instead"], [", ", " so ", " and ", " "]],
+    ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "08.00", "10.00", ["jam 8 gak bisa", "jam 8 kepagian", "jangan jam 8", "gak bisa jam 8", "bukan jam 8", "jam 8 saya kerja jadi gak bisa"], ["jam 10 aja", "booking jam 10 aja", "bisa jam 10", "mau jam 10", "saya pilih jam 10", "maunya jam 10", "jam 10 lebih cocok"], [", ", " jadi ", " dan ", " "]],
   ] as const)("any mix of a refused and a wanted time never proposes the first or hides the second (%s)", async (business, lang, first, refused, wanted, noes, yeses, joins) => {
     const wrong: string[] = [];
     for (const no of noes) for (const yes of yeses) for (const join of joins) for (const text of [no + join + yes, yes + join + no]) {
@@ -429,6 +429,31 @@ describe("rule mode answers common questions", () => {
     }
     expect(wrong).toEqual([]);
   }, 30_000);
+
+  it.each([
+    ...["I'm busy until 11am", "I'm at work until 11am, anything after that?", "I can't do anything other than 11am", "I can't come any earlier than 11am", "is 11am not available?"].map((t) => ["plumber-au", "en", sam, t, ["7:00 am", "11:00 am", "1:00 pm"]] as const),
+    ...["saya gak bisa sebelum jam 10", "sibuk sampai jam 10 kak", "gak bisa selain jam 10", "gak bisa jam 10?"].map((t) => ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", t, ["08.00", "10.00", "13.00"]] as const),
+  ] as const)("an unclear no gets every free time (%s, %s: %s / %s)", async (business, lang, first, text, times) => {
+    const { guestSessionId: id } = await db.createSession(business);
+    for (const m of [first, text]) await handleCustomerMessage(id, m, lang);
+    const { body } = lastAi((await db.getSnapshot(id)) as Snapshot);
+    for (const t of times) expect(body).toContain(t);
+  });
+  it.each([
+    ["plumber-au", "en", sam, "tomorrow isn't great in the morning, 1pm?", "at 1:00 pm"], ["plumber-au", "en", sam, "tomorrow not too early please", "11:00 am"], ["plumber-au", "en", sam, "tomorrow doesn't work at 7am, 11am is fine", "11:00 am"], ["plumber-au", "en", sam, "I can't do tomorrow morning, afternoon is fine", ": 1:00 pm"],
+    ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "besok gak bisa jam 8, jam 10 aja", "jam 10.00"], ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "besok gak bisa pagi, jam 13 aja", "jam 13.00"], ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "besok gak ada yang sore kak", "13.00"],
+  ] as const)("a no about part of a day keeps the day (%s, %s: %s / %s)", async (business, lang, first, text, reply) => {
+    const { guestSessionId: id } = await db.createSession(business);
+    for (const m of [first, text]) await handleCustomerMessage(id, m, lang);
+    const { body } = lastAi((await db.getSnapshot(id)) as Snapshot);
+    expect(body).toContain(reply);
+    expect(body).toContain(formatDate(addDays(localToday(BUSINESSES[business].timeZone), 1), lang));
+  });
+  it.each([["plumber-au", "en", sam, "I can't do tomorrow", "which day"], ["plumber-au", "en", sam, "tomorrow doesn't work for me", "which day"], ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "besok gak bisa", "untuk hari apa"]] as const)("a refused day asks for another one (%s, %s: %s / %s)", async (business, lang, first, text, reply) => {
+    const { guestSessionId: id } = await db.createSession(business);
+    for (const m of [first, text]) await handleCustomerMessage(id, m, lang);
+    expect(lastAi((await db.getSnapshot(id)) as Snapshot).body).toContain(reply);
+  });
 
   it.each(["bisa jam 10 gak kak?", "ada jam 10 gak?", "jam 10 masih available gak?", "jam 8 gak bisa jam 10 aja", "jam 8 terlalu pagi jam 10 aja kak", "jam 10 aja soalnya jam 8 kepagian", "jam 10 aja karena siang sibuk"])("the clinic answers about the time that was asked for: %s", async (text) => {
     const { guestSessionId: id } = await db.createSession("klinik");
