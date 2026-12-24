@@ -83,7 +83,7 @@ src/features/wa-cs/       all domain logic for this demo
   ui/                     split-screen interface, ID/EN texts
 src/app/api/wa/           session, messages, send, bookings, reset, admin/*, link, webhook
 seed/wa-cs/               fictional services and articles, one folder per added business
-tests/                    413 tests against a real Postgres
+tests/                    428 tests against a real Postgres
 ```
 
 ## OWASP Top 10 for LLM Applications (2026)

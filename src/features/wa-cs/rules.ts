@@ -36,7 +36,7 @@ const SLASHED_DATE = new RegExp(
  * that is not a street has to follow. When in doubt the hour is not read and the free times are offered.
  */
 const BARE_HOUR = new RegExp(
-  `\\bat\\s*(\\d{1,2})(?!\\d|\\s*[/:]|\\.\\d|,?${STREET})(?=\\s*(?:$|[.,!?;)]|-(?!\\s*\\d))|\\s+(?:o'?clock|sharp|please|pls|thanks|thx|cheers|ta|ok|mate|instead|then|today|tonight|tomorrow|besok|lusa|on|for|untuk|under|atas|with|in|or|and|if|as|to|because|would|will|can|could|is|it|this|that|works?|suits?|my|i|we|name|ya|kak|(?:mon|tues?|wednes|thurs?|fri|satur|sun)day|morning|afternoon|arvo)\\b)`,
+  `\\bat\\s*(\\d{1,2})(?!\\d|\\s*[/:]|\\.\\d|,?${STREET})(?=\\s*(?:$|[.,!?;)]|-(?!\\s*\\d))|\\s+(?:o'?clock|sharp|please|pls|thanks|thx|cheers|ta|ok|mate|instead|one|then|today|tonight|tomorrow|besok|lusa|on|for|untuk|under|atas|with|in|or|and|if|as|to|because|would|will|can|could|is|it|this|that|works?|suits?|my|i|we|name|ya|kak|(?:mon|tues?|wednes|thurs?|fri|satur|sun)day|morning|afternoon|arvo)\\b)`,
 );
 
 export function parseDate(input: string, today: string): string | null {
@@ -208,12 +208,12 @@ const YES_ONLY = /^\s*(ya|iya|yes|yep|yeah|yup|sure|ok(ay)?|no|nope|tidak|please
 const HOLD = /\b(might|won't|haven't|if|whether|do i need|i have an?|my booking|still|kalau|but|wait|hang on|hold|later|not sure|let you know|not yet|check with|ask my|think\w* (about|of)|tapi|tunggu|jangan|belum|tanya|pikir\w*|(gak|nggak|tidak|ga) jadi)\b/i;
 /** "11am please", "I'll take 11am", "jam 10 aja kak": a time and nothing that could be a question or a doubt. */
 const PLAIN_PICK =
-  /^\s*(?:(?:(?:(?:jam|pukul|pkl|at) ?)?\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|pagi|siang|sore|malam|o'?clock))?|yes|yep|yeah|yup|ok(?:ay)?|sure|great|perfect|i'?ll (?:take|have|do|go (?:with|for))|let'?s (?:do|go with)|can i (?:have|get|do|take)|the|one|slot|on|for|works(?: for me)?|is (?:fine|good|great|better|perfect|ok(?:ay)?)|sounds good|tomorrow|besok|lusa|(?:mon|tues|wednes|thurs|fri|satur|sun)day|senin|selasa|rabu|kamis|jum'?at|sabtu|minggu|morning|afternoon|arvo|ya|iya|oke|boleh|saya|mau|pilih|ambil|yang|aja|saja|deh|hari|please|pls|thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?=[\s,!]|\.(?!\d)|$)[\s,.!]*)+$/i;
+  /^\s*(?:(?:(?:(?:jam|pukul|pkl|at) ?)?\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|pagi|siang|sore|malam|o'?clock))?|yes|yep|yeah|yup|ok(?:ay)?|sure|great|perfect|i'?ll (?:take|have|do|go (?:with|for))|let'?s (?:do|go with)|can i (?:have|get|do|take)|the|one|slot|on|for|works(?: for me)?|is (?:fine|good|great|better|perfect|ok(?:ay)?)|sounds good|make it|actually|instead|can we do|tomorrow|besok|lusa|(?:mon|tues|wednes|thurs|fri|satur|sun)day|senin|selasa|rabu|kamis|jum'?at|sabtu|minggu|morning|afternoon|arvo|ya|iya|oke|boleh|saya|mau|pilih|ambil|yang|aja|saja|deh|hari|please|pls|thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?=[\s,!]|\.(?!\d)|$)[\s,.!]*)+$/i;
 const CLOCK = "\\d{1,2}(?:[:.]\\d{2})?(?: ?(?:am|pm|pagi|siang|sore|malam))?";
 /** A no about the time itself, "7am is too early" or "not 7am", and not "hot water is not working, 1pm please". */
 const REJECTS_TIME = new RegExp(
-  `\\b${CLOCK} (?:(?:is|'?s) )?(?:a bit |way )?(?:too (?:early|late)|no good|clash\\w*|(?:doesn't|does not|won't|will not|isn't|is not) (?:\\w+ )?(?:suit|work|do|good|ok)|(?:gak|nggak|ga|tidak) bisa|ke(?:pagi|siang|sore|malam)an)\\b|\\b(?:can't|cannot|can not) (?:do|make) (?:jam |at )?${CLOCK}\\b|\\b(?:not|busy at|bukan) (?:at |jam )?${CLOCK}\\b`,
-  "i",
+  `\\b${CLOCK}(?:'s| is)? (?:a bit |way )?(?:too (?:early|late)|no good|clash\\w*|(?:doesn't|does not|won't|will not|isn't|is not) (?:\\w+ )?(?:suit|work|do|good|ok)|(?:gak|nggak|ga|tidak) bisa|ke(?:pagi|siang|sore|malam)an)\\b|\\b(?:can't|cannot|can not) (?:do|make) (?:jam |at )?${CLOCK}\\b|\\b(?:not|busy|bukan|not free|(?:can't|won't) be \\w+) (?:at |jam )?${CLOCK}\\b`,
+  "gi",
 );
 const PAST = /\b(had|was|were|did|didn't|showed|fixed on)\b/i;
 /** "ok thanks", "sure, I'll think about it": polite, but not a yes to booking. */
@@ -240,8 +240,15 @@ export function handoffReply(need: HandoffNeed, text: string, lang: Lang, busine
 export async function runRules(input: RulesInput, ctx: ToolContext): Promise<string> {
   const { lang, services, articles, today } = input;
   const said = straightQuotes(input.text).trim();
-  // "11" is a time only as the answer to a list of times.
-  const text = /^\d{1,2}[\s.!]*$/.test(said) && /(which one|pilih (jam|yang))/i.test(input.lastReply ?? "") ? `at ${said}` : said;
+  // "11 please" and "7 is too early" hold a time only as the answer to a question about the booking.
+  const talksTime = /(which one|pilih (jam|yang)|what name should i put|atas nama|under the name ")/i.test(input.lastReply ?? "");
+  const bareHour = talksTime && said.match(/\d+/g)?.length === 1 && (PLAIN_PICK.test(said) || said.search(REJECTS_TIME) >= 0);
+  const text = bareHour ? said.replace(/(?<!(?:at|jam|pukul|pkl) ?)\b(\d{1,2})\b(?! ?(?:am|pm)\b)/i, "at $1") : said;
+  // A time the customer says no to must never be the one that is booked.
+  const withoutRefused = text.replace(REJECTS_TIME, " ");
+  const wantedTime = parseTime(withoutRefused);
+  const refusedTime = withoutRefused === text ? null : parseTime(text);
+  const severalTimes = new Set(withoutRefused.toLowerCase().match(/\b\d{1,2}(?:[:.]\d{2})?(?= ?(?:am|pm)\b)|\b\d{1,2}[:.]\d{2}\b/g)).size > 1;
   const id = lang === "id";
   const { business } = ctx;
   const playbook = PLAYBOOKS[business.id];
@@ -293,10 +300,10 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   // A name that is also a service ("Hot Water") is never clear.
   const clearName = confirmed ? readBack : answered && isClearlyName(text, answered) && !serviceIn(answered) ? answered : null;
   // Without that question, a message books only if it asks to, or is a plain choice of a time. Anything else is read back.
-  const held = HOLD.test(text) || NOT_YET.test(text.replace(/\b(bisa|ada|boleh|kosong) (gak|nggak|ga|tidak)\b/gi, ""));
-  const mayBook = askedForName ? clearName !== null : !held && (asksBooking(text) || PLAIN_PICK.test(text));
+  const held = HOLD.test(withoutRefused) || NOT_YET.test(withoutRefused.replace(/\b(bisa|ada|boleh|kosong) (gak|nggak|ga|tidak)\b/gi, ""));
+  const mayBook = askedForName ? clearName !== null : !held && !severalTimes && (asksBooking(text) || PLAIN_PICK.test(text));
   // "no thanks" or "let me think about it" instead of a name: nothing is booked.
-  if (askedForName && !clearName && (NOT_YET.test(text) || (!answered && (has(text, INTENT.thanks) || (/^\s*(no|nope)\b/i.test(text) && !/\bnam[ae]/i.test(text))))))
+  if (askedForName && !clearName && (NOT_YET.test(text) || (!answered && (has(text, INTENT.thanks) || (/^\s*(no|nope)\b/i.test(text) && !wantedTime && !/\bnam[ae]/i.test(text))))))
     return id ? "Baik kak, belum ada yang dibooking ya. Kabari saja kalau sudah siap." : "No worries, nothing is booked yet. Just message us when you're ready.";
 
   if (bookingNow || (bookingOpen && answersBooking && !isQuestion)) {
@@ -346,10 +353,9 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     const service = pick(serviceIn);
     const date = pick((m) => parseDate(m, today));
     // A time or part of the day only counts from the message that also set or followed the date.
-    const rejected = !askedForName && !asksBooking(text) && REJECTS_TIME.test(text) ? parseTime(text) : null;
     // The question about the name states the time. An older message may hold one the customer has since refused.
-    const time = rejected ? null : (parseTime(text) ?? (askedForName ? parseTime(input.lastReply ?? "") : null));
-    const period = time || rejected ? null : pick(parsePeriod);
+    const time = wantedTime ?? (askedForName && !refusedTime ? parseTime(input.lastReply ?? "") : null);
+    const period = time || refusedTime ? null : pick(parsePeriod);
     const customer = askedForName ? clearName : (pick((m) => parseName(m, false, lang)) ?? input.knownName);
 
     if (service || customer || date) {
@@ -398,7 +404,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     if (time) {
       if (free.includes(time) && inPeriod(time, period)) {
         ctx.offer = null;
-        const toConfirm = customer ?? answered ?? (PLAIN_PICK.test(text) ? readBack : null);
+        const toConfirm = customer ?? answered ?? (wantedTime ? readBack : null);
         if (toConfirm)
           return id
             ? `Saya cek dulu ya kak: ${name(service)}, ${day} jam ${clock(time)}, atas nama "${toConfirm}"? Balas "ya" untuk booking, atau kirim nama yang benar.`
@@ -410,9 +416,9 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
         : `Sorry, ${clock(time)} is not available. Still free on ${day}: ${free.map(clock).join(", ") || "none"}. Which one would you like?`;
     }
     const listed = free.length ? free : others;
-    const kept = listed.filter((t) => t !== rejected);
+    const kept = listed.filter((t) => t !== refusedTime);
     const times = kept.length ? kept : listed;
-    if (rejected && ctx.offer) ctx.offer.times = times;
+    if (refusedTime && ctx.offer) ctx.offer.times = times;
     if (times.length === 0) return id ? `Maaf kak, ${day} sudah penuh. Mau coba hari lain?` : `Sorry, ${day} is fully booked. Would another day work?`;
     const hello = customer ? (id ? `Ada kak ${customer}! ` : `Yes, ${customer}! `) : "";
     return id
