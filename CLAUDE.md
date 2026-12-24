@@ -20,7 +20,7 @@ Tests need a throwaway Postgres on `localhost:5433` (or `TEST_DATABASE_URL`) and
 - All data is made up. No real customer, price list or business name.
 - Every query on visitor data filters on `guest_session_id`; every catalog query filters on `business_id`.
 - Prices, free times and booking codes come from the database, never from the model or a prompt.
-- The migration only adds. The previous deployment must keep working on the new schema.
+- The migration never drops or renames a table or column, so the previous deployment still runs on the new schema.
 - Record technical decisions in `docs/decisions.md`, one or two sentences each.
 
 ## Adding a business

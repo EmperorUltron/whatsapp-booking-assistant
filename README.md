@@ -19,10 +19,10 @@ A customer-service assistant that plays two fictional businesses: a plumber in S
 | Language | English | Indonesian, English |
 | Prices | AUD, GST included | IDR |
 | "Tomorrow" | Sydney time, daylight saving included | Jakarta time |
-| Always goes to a person | Gas smell, burst pipe, flooding, sewage | Symptoms, medicine questions |
+| Always goes to a person | Gas smell, electric shock, burst pipe, flooding, sewage | Symptoms, medicine questions |
 | Calendars | Plumbing & drains, gas & hot water | Dentist, GP & lab, physiotherapy |
 
-The lock, booking transaction, tools and reply checks are the same code. A business is an entry in `businesses.ts` and `playbooks.ts`, two seed files and its interface texts. Prices were made up within the ranges in public Australian cost guides ([Yellow Pages](https://www.yellowpages.com.au/articles/plumbers-gasfitters/australian-plumbing-cost-guide), checked 2026-12-24).
+The lock, booking transaction, tools and reply checks are the same code. A business is an entry in `businesses.ts` and `playbooks.ts`, two seed files and its interface texts. All prices are made up. The tap, drain, toilet and call-out prices sit inside the ranges in public Australian cost guides (such as [Yellow Pages](https://www.yellowpages.com.au/articles/plumbers-gasfitters/australian-plumbing-cost-guide), checked 2026-12-24); the hot water and gas check prices were not compared with one.
 
 ## What to click
 
@@ -83,7 +83,7 @@ src/features/wa-cs/       all domain logic for this demo
   ui/                     split-screen interface, ID/EN texts
 src/app/api/wa/           session, messages, send, bookings, reset, admin/*, link, webhook
 seed/wa-cs/               fictional services and articles, one folder per added business
-tests/                    152 tests against a real Postgres
+tests/                    200 tests against a real Postgres
 ```
 
 ## OWASP Top 10 for LLM Applications (2026)
