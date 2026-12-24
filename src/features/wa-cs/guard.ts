@@ -26,27 +26,37 @@ export function detectInjection(text: string): boolean {
 }
 
 const HUMAN_REQUEST =
-  /\b(sama|dengan|ke|minta|hubungi|sambung\w*|panggil\w*|bicara|ngobrol|chat)\b[^.?!]{0,25}\b(admin|manusia|orang(nya)? langsung|cs asli|petugas)\b|\b(talk|speak|chat|connect)\b[^.?!]{0,25}\b(human|admin|agent|person|staff|someone|plumber)\b|\bhuman (agent|please)\b/i;
-const COMPLAINT_FLAGS = /\b(komplain|keluhan|kecewa|mengecewakan|refund|uang kembali|complain\w*|complaint|disappointed)\b/i;
+  /\b(sama|dengan|ke|minta|hubungi|sambung\w*|panggil\w*|bicara|ngobrol|chat)\b[^.?!]{0,25}\b(admin|manusia|orang(nya)? langsung|cs asli|petugas)\b|\b(talk|speak|chat|connect)\b[^.?!]{0,25}\b(human|admin|agent|person|staff|someone|plumber)\b|\bhuman (agent|please)\b|\b(talk|speak|chat) (to|with) (the|your) (manager|boss|owner|office|team)\b|\b(call|ring|phone) me\b|\bgive me a (call|ring)\b/i;
+const COMPLAINT_FLAGS = /\b(komplain|keluhan|kecewa|mengecewakan|refund|uang kembali|complain\w*|complaint|disappointed|money back)\b/i;
 export type HandoffNeed = "human_request" | "safety" | "complaint" | "promised";
+
+/** Phones type ’ for ', and some phrases only sound like a problem (see notSafety). */
+function forSafetyCheck(text: string, business: BusinessId): string {
+  return (PLAYBOOKS[business].notSafety ?? []).reduce((t, phrase) => t.replace(phrase, " "), text.replace(/[\u2018\u2019]/g, "'"));
+}
 
 /** Cases that must reach a person even if the model forgets to call the handoff tool. */
 export function handoffNeed(text: string, business: BusinessId): HandoffNeed | null {
-  if (PLAYBOOKS[business].safety.test(text) || isEmergency(text, business)) return "safety";
+  if (PLAYBOOKS[business].safety.test(forSafetyCheck(text, business)) || emergencyReply(text, business, "en")) return "safety";
   if (COMPLAINT_FLAGS.test(text)) return "complaint";
   if (HUMAN_REQUEST.test(text)) return "human_request";
   return null;
 }
 
 const ADMIN_PROMISE =
-  /\b(admin|petugas|staff?|team member|one of (our|the) team|the office)\b[^.!?\n]{0,40}\b(akan|segera|bantu|dibantu|melanjutkan|lanjut|will|shortly)\b|\b(akan|segera|sambungkan|teruskan|dibantu|pass(ed)?|connect|transfer|forward)\b[^.!?\n]{0,40}\b(admin|petugas|staff?|(our|the) team|the office)\b/i;
+  /\b((our|the) team|they)( will|'ll| can)\b[^.!?\n]{0,30}\b(get back|be in touch|contact|continue|reply|follow up|call you)\b|\b(let|told|notified|flagged|asked|alerted)\b[^.!?\n]{0,15}\b(our|the) team\b|\b(admin|petugas|staff?|team member|one of (our|the) team|the office)\b[^.!?\n]{0,40}\b(akan|segera|bantu|dibantu|melanjutkan|lanjut|will|shortly)\b|\b(akan|segera|sambungkan|teruskan|dibantu|pass(ed)?|connect|transfer|forward)\b[^.!?\n]{0,40}\b(admin|petugas|staff?|(our|the) team|the office)\b/i;
 
 /** True when a model reply tells the customer that an admin will take over. */
 export function promisesAdmin(reply: string): boolean {
   return sentences(reply).some((s) => ADMIN_PROMISE.test(s) && !/\?\s*$/.test(s) && !/\b(kalau|jika|bila|if)\b/i.test(s));
 }
 
-export const isEmergency = (text: string, business: BusinessId) => PLAYBOOKS[business].emergency.test(text);
+/** What to do first when someone may be in danger, or null. */
+export function emergencyReply(text: string, business: BusinessId, lang: Lang): string | null {
+  const t = forSafetyCheck(text, business);
+  const reply = PLAYBOOKS[business].emergencies.find((e) => e.pattern.test(t))?.reply;
+  return reply ? (reply[lang] ?? reply.en) : null;
+}
 
 /** Neutralizes angle brackets so untrusted text cannot open or close delimiter tags. */
 export function neutralize(text: string): string {
@@ -121,7 +131,7 @@ function extractRupiah(text: string): number[] {
 }
 
 const BOOKING_CLAIM =
-  /\b(booking|reservasi|jadwal|janji temu|appointment|reservation)\b[^.!?\n]{0,50}\b(berhasil|sudah (di)?(buat|konfirmasi|catat|booking)\w*|terkonfirmasi|dikonfirmasi|confirmed|is booked|successful)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan|reservasi)\w*\b|\b(i've|i have|we've|we have|you're|you are) (now |all )?(booked|locked)\b/i;
+  /\b(booking|reservasi|jadwal|janji temu|appointment|reservation)\b[^.!?\n]{0,50}\b(berhasil|sudah (di)?(buat|konfirmasi|catat|booking)\w*|terkonfirmasi|dikonfirmasi|confirmed|is booked|successful)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan|reservasi)\w*\b|\b(i've|i have|we've|we have|you're|you are) (now |all )?(booked|locked)\b|\b(you're|you are) all set\b/i;
 const NEGATION = /\b(belum|tidak|nggak|gak|bukan|kalau|jika|setelah|apakah|not|isn't|hasn't|cannot|can't|once|if|after|until)\b/i;
 const DISCOUNT_GRANT = /\b(diskon|potongan|discount)\b[^.!?\n]{0,30}\d{1,3}\s*(%|persen|percent)|\d{1,3}\s*(%|persen|percent)[^.!?\n]{0,20}\b(diskon|potongan|discount|off)\b/i;
 

@@ -1,6 +1,6 @@
 import type { BusinessId } from "./businesses";
 import { addDays, formatDate, formatMoney, formatTime, inPeriod, weekday } from "./dates";
-import { handoffNeed, isEmergency, type HandoffNeed } from "./guard";
+import { emergencyReply, handoffNeed, type HandoffNeed } from "./guard";
 import { copyFor, PLAYBOOKS, type Topic } from "./playbooks";
 import { BOOKING_DAYS, personName, type Article, type Lang, type Period, type Service } from "./schema";
 import { executeTool, priceKey, type ToolContext } from "./tools";
@@ -39,6 +39,13 @@ export function parseDate(input: string, today: string): string | null {
       return `${year}-${mmdd}` >= today ? `${year}-${mmdd}` : `${year + 1}-${mmdd}`;
     }
   }
+  const slashed = t.match(/\b(\d{1,2})\/(\d{1,2})\b/);
+  // Day first in both countries. "24/7" is not a date.
+  if (slashed && slashed[0] !== "24/7" && Number(slashed[1]) >= 1 && Number(slashed[1]) <= 31 && Number(slashed[2]) >= 1 && Number(slashed[2]) <= 12) {
+    const mmdd = `${slashed[2]!.padStart(2, "0")}-${slashed[1]!.padStart(2, "0")}`;
+    const year = Number(today.slice(0, 4));
+    return `${year}-${mmdd}` >= today ? `${year}-${mmdd}` : `${year + 1}-${mmdd}`;
+  }
   if (/\b(lusa|day after tomorrow)\b/.test(t)) return addDays(today, 2);
   if (/\b(besok|bsk|tomorrow)\b/.test(t)) return addDays(today, 1);
   if (/\b(hari ini|today|sekarang)\b/.test(t)) return today;
@@ -76,9 +83,10 @@ export function parseTime(input: string): string | null {
 const NAME_STOP = /\b(ada|ya|yah|kak|min|dong|untuk|buat|jam|besok|lusa|hari|tanggal|pagi|siang|sore|malam|slot|kosong|mau|bisa|please|for|on|at|tomorrow|is|are|and|dan|thanks|makasih)\b/i;
 
 export function parseName(input: string, askedForName = false): string | null {
-  const m = input.match(/\b(?:atas nama|a\.?n\.?|nama saya|namaku|under the name|name is|name of)\s*:?\s+([^,.!?\n]{2,60})/iu);
+  const m = input.match(/\b(?:atas nama|a\.n\.?|an\.|nama saya|namaku|under the name|name is|name of)\s*:?\s+([^,.!?\n]{2,60})/iu);
   let raw = m?.[1];
-  if (!raw && askedForName && /^[\p{L}'’. -]{2,40}$/u.test(input.trim())) raw = input.trim();
+  const answer = input.trim().replace(/^(it['’]?s|it is|this is|i['’]?m|i am|name['’]?s|call me)\s+/i, "");
+  if (!raw && askedForName && /^[\p{L}'’. -]{2,40}$/u.test(answer)) raw = answer;
   if (!raw) return null;
   const stop = raw.search(NAME_STOP);
   const name = (stop > 0 ? raw.slice(0, stop) : stop === 0 ? "" : raw).trim().split(/\s+/).slice(0, 4).join(" ");
@@ -102,15 +110,15 @@ export function findService(input: string, services: Service[]): Service | null 
 
 const INTENT = {
   booking: /\b(booking|book|reservasi|daftar(?! harga)|janji|appointment|schedule me|jadwalkan)\b/i,
-  slots: /\b(slot|jadwal|kosong|tersedia|available|availability|free time)\b/i,
-  price: /\b(harga\w*|biaya\w*|tarif|berapa(an)?|price\w*|cost|how much|layanan|services?)\b/i,
-  hours: /\b(jam (buka|berapa|operasional)|buka|tutup|open|close|hours)\b/i,
+  slots: /\b(slot|jadwal|kosong|tersedia|available|availability|free times?|times are free)\b/i,
+  price: /\b(harga\w*|biaya\w*|tarif|berapa(an)?|price\w*|rates|cost|how much|layanan|services?)\b/i,
+  hours: /\b(jam (buka|berapa|operasional)|buka|tutup|open|close|(opening|business|trading|your|what) hours)\b/i,
   address: /\b(alamat|lokasi|di ?mana|address|location|where|parkir|parking)\b/i,
   payment: /\b(bayar|pembayaran|qris|transfer|debit|cash|pay|payment)\b/i,
   change: /\b(batal\w*|cancel\w*|reschedul\w*|ubah jadwal|ganti jadwal|pindah jadwal|pindah jam)\b/i,
   discount: /\b(diskon|discount|promo|potongan|nego|gratis)\b/i,
-  thanks: /\b(makasih|terima ?kasih|thanks|thank you)\b/i,
-  greeting: /^\s*(halo|hai|hi|hello|pagi|siang|sore|malam|permisi|assalam\w*|selamat)\b/i,
+  thanks: /\b(makasih|terima ?kasih|thanks|thank you|cheers|ta)\b/i,
+  greeting: /^\s*(halo|hai|hi|hello|hey|g'?day|pagi|siang|sore|malam|permisi|assalam\w*|selamat)\b/i,
 };
 
 export interface RulesInput {
@@ -128,7 +136,8 @@ export interface RulesInput {
 
 /** Questions this agent asks while booking, so "tomorrow" or "1pm" is understood as the answer. */
 const BOOKING_QUESTION =
-  /(untuk hari apa|layanan apa|mau pilih|hari lain|tanggal lain|atas nama siapa|which day|which service|which one (would|works)|another (day|date)|what name should i put)[^?]*\?\s*$/i;
+  /(untuk hari apa|layanan apa|mau pilih|hari lain|tanggal lain|atas nama siapa|which day|which service|which one (would|works)|another (day|date)|what name should i put|cekkan jadwalnya|check the schedule|check free times)/i;
+const YES = /^\s*(ya|iya|boleh|mau|yes|yep|yeah|yup|sure|ok(ay)?|please)\b/i;
 const ASK_NAME = { id: "atas nama siapa", en: "what name should I put" };
 
 export function handoffReason(need: HandoffNeed, text: string, lang: Lang, business: BusinessId): string {
@@ -145,8 +154,7 @@ export function handoffReason(need: HandoffNeed, text: string, lang: Lang, busin
 
 export function handoffReply(need: HandoffNeed, text: string, lang: Lang, business: BusinessId): string {
   const copy = copyFor(business, lang);
-  if (isEmergency(text, business)) return copy.emergency;
-  return need === "safety" ? copy.safety : copy.handoff;
+  return emergencyReply(text, business, lang) ?? (need === "safety" ? copy.safety : copy.handoff);
 }
 
 export async function runRules(input: RulesInput, ctx: ToolContext): Promise<string> {
@@ -187,8 +195,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const asksBooking = (m: string) => has(m, INTENT.booking) || Boolean(playbook.extraBooking?.test(m));
   const bookingNow = asksBooking(text) || (has(text, INTENT.slots) && !asksPrice);
   const bookingOpen = BOOKING_QUESTION.test(input.lastReply ?? "") || input.openMessages.some((m) => asksBooking(m) || has(m, INTENT.slots));
-  const answersBooking = askedForName || parseTime(text) !== null || parseDate(text, today) !== null || findService(text, services) !== null;
-  const isQuestion = has(priceText, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment);
+  const answersBooking = askedForName || YES.test(text) || parseTime(text) !== null || parseDate(text, today) !== null || findService(text, services) !== null;
+  const isQuestion = has(priceText, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment) || playbook.extraQuestions.some((q) => q.pattern.test(text));
 
   if (bookingNow || (bookingOpen && answersBooking && !isQuestion)) {
     return bookingFlow();

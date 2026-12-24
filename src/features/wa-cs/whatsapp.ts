@@ -50,11 +50,11 @@ const noticeText = (n: keyof typeof NOTICE, b?: Business) => (b && !b.langs.incl
 
 const TEXT_ONLY: Record<Lang, string> = {
   id: "Maaf kak, saya baru bisa membaca pesan teks. Boleh diketik saja? Kalau perlu dibantu orang, tulis \"minta admin\" ya.",
-  en: "Sorry, I can only read text messages. Could you type it instead? If you need a person, write \"talk to an admin\".",
+  en: "Sorry, I can only read text messages. Could you type it instead? If you need a person, write \"talk to a person\".",
 };
 const TOO_LONG: Record<Lang, string> = {
   id: "Pesannya cukup panjang kak, jadi saya teruskan ke admin supaya dibaca utuh ya.",
-  en: "That's a long message, so I'm passing it to an admin who will read all of it.",
+  en: "That's a long message, so I'm passing it to a person who will read all of it.",
 };
 const TROUBLE: Record<Lang, string> = {
   id: "Maaf kak, sistem kami sedang ada gangguan. Boleh kirim ulang pesannya sebentar lagi?",
