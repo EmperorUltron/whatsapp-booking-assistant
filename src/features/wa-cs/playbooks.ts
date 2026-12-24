@@ -168,6 +168,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
       [
         String.raw`\bburst(ing|ed|s)?\b|\bflood(ed|ing|s)?\b|\bsew(age|erage)\b|\boverflow(ed|ing|s)?\b|\bgushing\b|\b(emergency|urgent(ly)?)\b`,
         near("sewer", String.raw`back\w*|block\w*|broke\w*|leak\w*|smell\w*|crack\w*|collaps\w*`, 25),
+        near("pipes?|hoses?|taps?|valves?", String.raw`explod\w*|blew|blown`, 20),
         near("pipes?", String.raw`broke\w*|busted|snapped|cracked`, 15),
         String.raw`\bwater\b${gap(40)}\b(pouring|everywhere|spraying|all over|through the (ceiling|roof|wall|floor))\b`,
         String.raw`\b(pouring|spraying)\b${gap(30)}\bwater\b`,
@@ -186,7 +187,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
     emergencies: [
       {
         pattern:
-          /\b(on|caught|catching) fire\b|\b(there's|there is|is) (a |an )?(big |small |electrical |house )?fire\b(?!place)|(?<!\b(gas|wood|log|open) )\bfire (started|broke out|in (the|my|our))\b|\b(house|kitchen|laundry|garage|roof|heater|unit|system|cooktop|stove|oven|outlet|power ?point|switch\w*|wall|wiring)\b[^.?!\n]{0,12}\b(is|started|starts|it's) (smoking|burning)\b|\b(house|kitchen|laundry|garage|bathroom|roof|electrical|electric) fire\b(?! (last|\w+ years? ago))|^\s*fire\b(?!place)|(?<!\b(not|don't|no|to|you|he|she|they|we|i) )\bsmoke\b(?! (alarm|detector|test))|(?<!\b(pilot|blue|yellow|orange|burner) )\bflames?\b(?! (is |has |keeps? |just )?(out|off|goes|going|went|won't))|\bexplo(d\w*|sion)\b|\bblew up\b|\bburning (smell|odou?r)\b|\bsmell\w*[^.?!\n]{0,15}\bburn(ing|t)\b|\bflames? (coming|shooting|everywhere)\b/i,
+          /\b(on|caught|catching) fire\b|\b(there's|there is|is) (a |an )?(big |small |electrical |house )?fire\b(?!place)|(?<!\b(gas|wood|log|open) )\bfire (started|broke out|in (the|my|our))\b|\b(house|kitchen|laundry|garage|roof|heater|unit|system|cooktop|stove|oven|outlet|power ?point|switch\w*|wall|wiring)\b[^.?!\n]{0,12}\b(is|started|starts|it's) (smoking|burning)\b|\b(house|kitchen|laundry|garage|bathroom|roof|electrical|electric) fire\b(?! (last|\w+ years? ago))|^\s*fire\b(?!place)|(?<!\b(not|don't|no|you|he|she|they|we|i|allowed to|wants? to|likes? to) )\bsmoke\b(?! (alarm|detector|test))|(?<!\bpilot )\bflames?\b(?! (is |has |keeps? |just )?(going|goes|gone|went|blowing) out\b| (is )?out\b(?! of)| won't)|\bexplosion\b|\b(heater|unit|system|gas|cylinder|bottle|oven|stove|cooktop|dishwasher|power ?point)\b[^.?!\n]{0,15}\b(explod\w*|blew up)\b|\bburning (smell|odou?r)\b|\bsmell\w*[^.?!\n]{0,15}\bburn(ing|t)\b|\bflames? (coming|shooting|everywhere)\b/i,
         reply: { en: "Get everyone out now, stay out, and call Triple Zero (000) from outside. I've also flagged this chat to our team." },
       },
       {
@@ -197,7 +198,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
             String.raw`\b(can't|cannot|couldn't|won't|unable to)\b${gap(12)}\b(turn|shut|switch)\w*\b${gap(20)}\bgas\b|\bgas\b${gap(20)}\bwon't (turn|shut|switch) off\b`,
             String.raw`\bgas( is| was|'s)? (coming|pouring|blowing|filling|everywhere)\b|\bfull of gas\b`,
             near("gas|pipe|meter|heater|cooktop|stove|bottle", String.raw`hiss\w*`, 40),
-            near("gas|heater|cooktop|stove", String.raw`dizz\w*|headaches?|head (hurts|aches)|nause\w*|(making|makes|made) \w+ (\w+ )?sick|feel(ing|s)? sick|vomit\w*|drowsy|light-?headed`, 40),
+            near("gas|heater|cooktop|stove", String.raw`dizz\w*|headaches?|head (hurts|aches)|nause\w*|sick(?! of\b)|vomit\w*|drowsy|light-?headed`, 40),
             String.raw`\bgassy\b|\brotten eggs?\b|\bcarbon monoxide\b|\bco (alarm|detector)\b`,
           ].join("|"),
           "i",
@@ -212,7 +213,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
             String.raw`\belectric(al)? shocks?\b|\belectrocut\w*\b|\bspark(s|ed|ing)\b|\bzapped\b`,
             String.raw`\b(got|get|getting|gave|gives|giving|feel|felt)\b${gap(12)}\b(an?|electric|little|small) (shocks?|zaps?|tingles?)\b`,
             near("tap|shower|pipe|sink|touch\\w*", String.raw`shocked|zapped|zaps|shocks|tingl\w+`, 30),
-            String.raw`\b(leak\w*|drip\w*|water|wet)\b${gap(35)}\b(power ?points?|power ?boards?|(power |electrical )?(outlets?|sockets?)|switch ?board|(light|power|wall) ?switch(es)?|fuse ?box|lights?(?! (brown|yellow|blue|colou?r\w*|pressure))|electrics|wiring)\b`,
+            String.raw`\b(leak\w*|drip\w*|water|wet)\b${gap(35)}\b(power ?points?|power ?boards?|(power |electrical )?(outlets?|sockets?)|switch ?board|(light|power|wall) ?switch(es)?|fuse ?box|lights?(?! (brown|yellow|blue|colou?r\w*|pressure))|electrics|wiring)\b|\b(leak\w*|drip\w*|water|wet)\b${gap(20)}\b(in|into|onto|on|inside|behind|over|near) (the|a|my) switch(es)?\b`,
           ].join("|"),
           "i",
         ),
@@ -222,7 +223,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
       },
       {
         pattern:
-          /\b(unconscious|unresponsive|passed out|fainted|heart attack|chest pains?|scalded|bleeding (badly|heavily|a lot)|heavy bleeding)\b|\b(not|isn't|aren't|stopped|barely) breathing\b|\b(can't|cannot|can not|couldn't|trouble|struggling to|hard to) breath(e|ing)\b|\b(he|she|they|someone|husband|wife|partner|mum|mother|dad|father|son|daughter|kid|child|baby|brother|sister|nan|pop|grand\w+|friend|(flat|house|room)?mate|neighbour|tenant)( has|'s| just)* collapsed\b|\b(he|she)('s| is) not responding\b|(?<!\bi )\b(won't|not) (wake|waking) up\b/i,
+          /\b(unconscious|unresponsive|passed out|fainted|badly burn(t|ed)|burn(t|ed) (\w+ ){1,3}badly|heart attack|chest pains?|scalded|bleeding (badly|heavily|a lot)|heavy bleeding)\b|\b(not|isn't|aren't|stopped|barely) breathing\b|\b(can't|cannot|can not|couldn't|trouble|struggling to|hard to) breath(e|ing)\b|\b(he|she|they|someone|husband|wife|partner|mum|mother|dad|father|son|daughter|kid|child|baby|brother|sister|nan|pop|grand\w+|friend|(flat|house|room)?mate|neighbour|tenant)( has|'s| just)* collapsed\b|\b(he|she)('s| is) not responding\b|(?<!\bi )\b(won't|not) (wake|waking) up\b/i,
         reply: { en: "Please call Triple Zero (000) now and follow what the operator tells you. I've also flagged this chat to our team." },
       },
     ],

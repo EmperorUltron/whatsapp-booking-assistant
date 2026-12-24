@@ -36,7 +36,7 @@ const SLASHED_DATE = new RegExp(
  * that is not a street has to follow. When in doubt the hour is not read and the free times are offered.
  */
 const BARE_HOUR = new RegExp(
-  `\\bat\\s*(\\d{1,2})(?!\\d|\\s*[/:]|\\.\\d|${STREET})(?=\\s*(?:$|[.,!?])|\\s+(?:o'?clock|sharp|please|pls|thanks|thx|cheers|ta|ok|mate|instead|then|today|tonight|tomorrow|besok|lusa|on|for|untuk|under|atas|with|in|or|and|if|as|to|because|would|will|can|could|is|it|this|that|works?|suits?|my|the|a|i|we|name|ya|kak|(?:mon|tues?|wednes|thurs?|fri|satur|sun)day|morning|afternoon|arvo)\\b)`,
+  `\\bat\\s*(\\d{1,2})(?!\\d|\\s*[/:]|\\.\\d|,?${STREET})(?=\\s*(?:$|[.,!?;)]|-(?!\\s*\\d))|\\s+(?:o'?clock|sharp|please|pls|thanks|thx|cheers|ta|ok|mate|instead|then|today|tonight|tomorrow|besok|lusa|on|for|untuk|under|atas|with|in|or|and|if|as|to|because|would|will|can|could|is|it|this|that|works?|suits?|my|i|we|name|ya|kak|(?:mon|tues?|wednes|thurs?|fri|satur|sun)day|morning|afternoon|arvo)\\b)`,
 );
 
 export function parseDate(input: string, today: string): string | null {
@@ -103,16 +103,21 @@ const NAME_STOP = /\b(ada|ya|yah|kak|dong|aja|cheers|untuk|buat|jam|besok|lusa|h
  * saves a step: anything else that might not be a name is read back before it is booked.
  */
 const NOT_A_NAME =
-  /\b(no|not|ok|okay|oke|siap|yes|yep|yeah|sure|thanks|sorry|great|perfect|good|hello|hi|hey|mate|book|works|need|want|what|why|how|when|which|where|that|the|same|leaking|blocked|tap|drain|toilet|sink|plumber|tidak|gak|berapa)\b/i;
+  /\b(no|not|ok|okay|oke|siap|yes|yep|yeah|sure|thanks?|sorry|great|perfect|good|worries|correct|confirm\w*|right|ahead|wait|hang|hold|let|ask|check|change|hello|hi|hey|mate|book|works|need|want|what|why|how|when|which|where|that|the|same|leaking|blocked|tap|drain|toilet|sink|plumber|tidak|gak|berapa|betul|benar|sip|lanjut|bukan|salah|tapi|tanya|tunggu|sebentar|dulu|nanti|suami|istri)\b/i;
+/** The only thing that turns a read-back into a booking: a yes with nothing else in it. */
+const PLAIN_YES =
+  /^\s*(?:(?:yes|yep|yeah|yup|y|ok(?:ay)?|sure|correct|confirm(?:ed)?|right|perfect|great|good|sounds good|looks good|all good|go ahead|book it|please|please do|that'?s (?:right|correct|me|it|fine)|ya|yah|iya|oke|boleh|betul|benar|sip|siap|lanjut|thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?:[\s,.!]+|$))+$/i;
+const ONLY_THANKS = /^\s*(?:(?:thanks|thank you|cheers|ta|mate|kak|makasih|terima ?kasih)(?:[\s,.!]+|$))+$/i;
 /** The question that reads a name back. Group 1 is the name. */
 const CONFIRM_NAME = /(?:under the name|atas nama) "([^"]+)"/;
 
-const NAME_LEAD = /^((you can )?(put|book)( it)?( (under|for))?|make it|use|under|for|just|it'?s( for)?|it is|this is|i'?m|i am|call me|saya|dengan)\s+/i;
+const YES_OR_NO = /^((yes|yep|yeah|sure|ok(ay)?|oke|ya|iya|no|nope|nah|bukan|salah|please|but)[, ]+)+/i;
+const NAME_LEAD = /^((you can )?(put|book)( it)?( (under|for))?|make it|change (it|that|the name) to|(mau )?ganti( nama)?( jadi| ke)|use|under|for|buat|just|it'?s( for)?|it is|this is|i'?m|i am|call me|saya|dengan)\s+/i;
 
 /** "It's Karen" and "Dave Smith" are clearly names. "forget it" is not, and neither is a lone "Perfect" or "dave". */
 function isClearlyName(text: string, name: string, lang: Lang): boolean {
   const plain = straightQuotes(text).trim();
-  return parseName(text, false, lang) === name || (plain.includes(name) && (name.includes(" ") || NAME_LEAD.test(plain.replace(/^(yes|ok(ay)?|no|nope|nah)[, ]+/i, ""))));
+  return parseName(text, false, lang) === name || (plain.includes(name) && (name.includes(" ") || NAME_LEAD.test(plain.replace(YES_OR_NO, ""))));
 }
 
 /** In Indonesian "an Budi" is short for "a.n. Budi"; in English "an" is an article. */
@@ -120,13 +125,13 @@ export function parseName(input: string, askedForName = false, lang: Lang = "en"
   const text = straightQuotes(input);
   const stops = lang === "id" ? new RegExp(`${NAME_STOP.source}|\\b(dan|min)\\b`, "i") : NAME_STOP;
   const m =
-    text.match(/\b(?:atas nama|a\.n\.?|an\.|nama saya|namaku|under the name|name is|name's|name of)\s*:?\s+([^,.!?\n]{2,60})/iu) ??
+    text.match(/\b(?:atas nama|a\.n\.?|an\.|nama saya|namaku|namanya|under the name|name is|name's|name of)\s*:?\s+([^,.!?\n]{2,60})/iu) ??
     (lang === "id" ? text.match(/\ban\s+([^,.!?\n]{2,60})/iu) : null);
   let raw = m?.[1];
   if (!raw && askedForName) {
     const answer = text
       .trim()
-      .replace(/^(yes|yep|yeah|sure|ok(ay)?|oke|ya|iya|no|nope|nah)[, ]+/i, "")
+      .replace(YES_OR_NO, "")
       .replace(NAME_LEAD, "")
       .replace(/(,.*|[.!]+)$/, "");
     const stop = answer.search(stops);
@@ -186,7 +191,7 @@ const BOOKING_QUESTION =
 const YES = /^\s*(ya|iya|boleh|mau|yes|yep|yeah|yup|sure|ok(ay)?|please)\b/i;
 const YES_ONLY = /^\s*(ya|iya|yes|yep|yeah|yup|sure|ok(ay)?|no|nope|tidak|please|yes please)\s*[.!]*$/i;
 /** "ok thanks", "sure, I'll think about it": polite, but not a yes to booking. */
-const PAST = /\b(had|was|were|did|didn't|last|again|showed)\b/i;
+const PAST = /\b(had|was|were|did|didn't|showed|fixed on)\b/i;
 const NOT_YET = /^\s*(ok(ay)?|ya|iya)\b.*\b(thanks|thank you|cheers|ta|makasih|terima ?kasih)\b|\b(think about it|not sure|changed my mind|never ?mind|nah|check with|forget (it|about it)|leave it|too (expensive|much)|another time|hold on|(doesn't|don't) matter|^stop|ga usah|lain kali|kemahalan|let you know|get back to you|don't|do not|no need|not (now|yet)|maybe later|kabari|pikir\w*|nanti (dulu|saja|aja)|jangan|nggak|gak|tidak(?! masalah)|belum)\b/i;
 const ASK_NAME = { id: "atas nama siapa", en: "what name should I put" };
 
@@ -250,16 +255,19 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const asksPrice = has(priceText.replace(/\bjam berapa\b/gi, ""), INTENT.price);
   const asksBooking = (m: string) => has(m, INTENT.booking) || Boolean(playbook.extraBooking?.test(m));
   const isQuestion = has(priceText, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment) || playbook.extraQuestions.some((q) => q.pattern.test(text));
-  const bookingNow = asksBooking(text) || (!isQuestion && !PAST.test(text) && serviceIn(text) !== null && parseDate(text, today) !== null) || (has(text, INTENT.slots) && !asksPrice);
+  const bookingNow = asksBooking(text) || (!isQuestion && (!PAST.test(text) || /\b(tomorrow|besok|lusa)\b/i.test(text)) && serviceIn(text) !== null && parseDate(text, today) !== null) || (has(text, INTENT.slots) && !asksPrice);
   const bookingOpen = BOOKING_QUESTION.test(input.lastReply ?? "") || input.openMessages.some((m) => asksBooking(m) || has(m, INTENT.slots));
   const saysYes = YES.test(text) && !NOT_YET.test(text);
   const answersBooking = askedForName || saysYes || parseTime(text) !== null || parseDate(text, today) !== null || serviceIn(text) !== null;
 
   const answered = askedForName && !parseDate(text, today) ? parseName(text, true, lang) : null;
-  const clearName = readBack && saysYes ? readBack : answered && isClearlyName(text, answered, lang) ? answered : null;
+  const confirmed = readBack !== null && PLAIN_YES.test(text) && !ONLY_THANKS.test(text);
+  // A name that is also a service ("Hot Water") is never clear.
+  const clearName = confirmed ? readBack : answered && isClearlyName(text, answered, lang) && !serviceIn(answered) ? answered : null;
   const unclearName = clearName ? null : answered;
   // "no thanks" or "let me think about it" instead of a name: nothing is booked.
-  if (askedForName && !clearName && (NOT_YET.test(text) || (!answered && (has(text, INTENT.thanks) || /^\s*(no|nope)\b/i.test(text))))) return copy.thanks;
+  if (askedForName && !clearName && (NOT_YET.test(text) || (!answered && (has(text, INTENT.thanks) || /^\s*(no|nope)\b/i.test(text)))))
+    return id ? "Baik kak, belum ada yang dibooking ya. Kabari saja kalau sudah siap." : "No worries, nothing is booked yet. Just message us when you're ready.";
 
   if (bookingNow || (bookingOpen && answersBooking && !isQuestion)) {
     return bookingFlow();
