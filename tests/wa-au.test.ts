@@ -416,8 +416,8 @@ describe("rule mode answers common questions", () => {
   });
 
   it.each([
-    ["plumber-au", "en", sam, "7:00 am", "11:00 am", ["I can't do 7am", "7am is too early", "I'm busy at 7am", "7am won't work for me", "not 7am", "7am clashes with work"], ["11am is better", "11am please", "can you book me in at 11am", "I'd like 11am", "I can do 11am", "make it 11am"], [", ", " so ", " and ", " "]],
-    ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "08.00", "10.00", ["jam 8 gak bisa", "jam 8 kepagian", "jangan jam 8", "gak bisa jam 8", "bukan jam 8"], ["jam 10 aja", "booking jam 10 aja", "bisa jam 10", "mau jam 10"], [", ", " jadi ", " dan ", " "]],
+    ["plumber-au", "en", sam, "7:00 am", "11:00 am", ["I can't do 7am", "7am is too early", "I'm busy at 7am", "7am won't work for me", "not 7am", "7am clashes with work"], ["11am is better", "11am please", "can you book me in at 11am", "I'd like 11am", "I can do 11am", "make it 11am", "I want 11am", "can we do 11am", "let's go with 11am", "11am instead"], [", ", " so ", " and ", " "]],
+    ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "08.00", "10.00", ["jam 8 gak bisa", "jam 8 kepagian", "jangan jam 8", "gak bisa jam 8", "bukan jam 8"], ["jam 10 aja", "booking jam 10 aja", "bisa jam 10", "mau jam 10", "saya pilih jam 10", "maunya jam 10", "jam 10 lebih cocok"], [", ", " jadi ", " dan ", " "]],
   ] as const)("any mix of a refused and a wanted time never proposes the first or hides the second (%s)", async (business, lang, first, refused, wanted, noes, yeses, joins) => {
     const wrong: string[] = [];
     for (const no of noes) for (const yes of yeses) for (const join of joins) for (const text of [no + join + yes, yes + join + no]) {
