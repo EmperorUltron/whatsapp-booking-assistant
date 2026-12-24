@@ -386,7 +386,8 @@ describe("rule mode answers common questions", () => {
     expect((await db.getBookings(id)).bookings.map((b) => b.time)).toEqual(["11:00"]);
   });
   it.each([
-    [sam, "I can't do 7am or 11am", ["7:00 am", "11:00 am"]], [sam, "I can't make it at 7am", ["7:00 am"]], [sam, "7am is bad for me, please book a later one", ["7:00 am"]],
+    ...["I can't do 7am or 11am", "7am and 11am don't work for me", "7 and 11 don't work", "both 7am and 11am are bad for me", "I can't do 7am and 11am on that day", "7am and 11am are too early"].map((t) => [sam, t, ["7:00 am", "11:00 am"]] as const),
+    ["Can I book a leaking tap tomorrow, 7am and 11am don't work for me, name is Sam", null, ["7:00 am", "11:00 am"]], [sam, "I can't make it at 7am", ["7:00 am"]], [sam, "7am is bad for me, please book a later one", ["7:00 am"]],
     ["Can you book a leaking tap tomorrow, I can't do 7am or 11am, name is Sam", null, ["7:00 am", "11:00 am"]], ["Can I book a leaking tap tomorrow? I can't make it at 7am. My name is Sam", null, ["7:00 am"]],
     ["Can you book a leaking tap tomorrow, any time except 7am, name is Sam", null, ["7:00 am"]], ["Can you book a leaking tap tomorrow, I'm not available at 7am, name is Sam", null, ["7:00 am"]],
   ] as const)("refused times are left out of the offer: %s / %s", async (first, second, gone) => {
@@ -405,7 +406,7 @@ describe("rule mode answers common questions", () => {
   it.each([
     ["plumber-au", "en", "Please book a leaking tap tomorrow at 11am under the name Sam", 1], ["plumber-au", "en", "Hi, can I book a leaking tap tomorrow at 11am, my name is Sam Jones", 1], ["plumber-au", "en", "Can I book a leaking tap tomorrow at 11am if it rains, name is Sam", 0],
     ["plumber-au", "en", "11am is a nightmare, book a leaking tap tomorrow, name is Sam", 0], ["klinik", "id", "Mau booking scaling gigi besok jam 10 atas nama Budi", 1], ["klinik", "id", "Mau booking scaling gigi besok jam 10 kalau suami setuju, atas nama Budi", 0],
-    ...["name is Sam but not sure", "my name is Sam but I'm not sure", "name is Sam but call first", "my name is Sam or maybe later", "name is Sam only if cheap", "my name is Sam if that's ok", "name is Sam unless it rains", "name is Sam pending confirmation"].map((n) => ["plumber-au", "en", `Can I book a leaking tap tomorrow at 11am, ${n}`, 0] as const),
+    ...["name is Sam but not sure", "my name is Sam but I'm not sure", "name is Sam but call first", "my name is Sam or maybe later", "name is Sam only if cheap", "my name is Sam if that's ok", "name is Sam unless it rains", "name is Sam pending confirmation", "name is TBC", "my name is Sam Pending"].map((n) => ["plumber-au", "en", `Can I book a leaking tap tomorrow at 11am, ${n}`, 0] as const),
     ...["kalau suami setuju", "tapi belum pasti", "jangan dulu ya", "asal murah"].map((n) => ["klinik", "id", `Mau booking scaling gigi besok jam 10 atas nama Budi ${n}`, 0] as const),
     ["klinik", "id", "Booking scaling gigi besok jam 10 atas nama Siti Nur'aini ya kak", 1], ["plumber-au", "en", "Can I book a leaking tap tomorrow at 11pm, name is Sam", 0],
   ] as const)("one message books only when it holds nothing but the request (%s, %s: %s)", async (business, lang, text, n) => {

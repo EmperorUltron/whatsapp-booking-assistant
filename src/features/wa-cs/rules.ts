@@ -109,7 +109,7 @@ const NAME_STOP = /\b(ada|ya|yah|kak|dong|aja|cheers|untuk|buat|jam|besok|lusa|h
  * saves a step: anything else that might not be a name is read back before it is booked.
  */
 const NOT_A_NAME =
-  /\b(something|else|another|no|not|maybe|later|after|before|skip|christmas|tbc|gajadi|lain|ok|okay|oke|siap|yes|yep|yeah|sure|thanks?|sorry|great|perfect|good|worries|correct|confirm\w*|right|ahead|wait|hang|hold|let|ask|check|change|hello|hi|hey|mate|book|works|need|want|what|why|how|when|which|where|that|the|same|leaking|blocked|tap|drain|toilet|sink|plumber|tidak|gak|berapa|betul|benar|sip|lanjut|bukan|salah|tapi|tanya|tunggu|sebentar|dulu|nanti|suami|istri|terima|kasih|makasih)\b/i;
+  /\b(something|else|another|no|not|maybe|later|after|before|skip|christmas|tbc|tba|pending|gajadi|lain|ok|okay|oke|siap|yes|yep|yeah|sure|thanks?|sorry|great|perfect|good|worries|correct|confirm\w*|right|ahead|wait|hang|hold|let|ask|check|change|hello|hi|hey|mate|book|works|need|want|what|why|how|when|which|where|that|the|same|leaking|blocked|tap|drain|toilet|sink|plumber|tidak|gak|berapa|betul|benar|sip|lanjut|bukan|salah|tapi|tanya|tunggu|sebentar|dulu|nanti|suami|istri|terima|kasih|makasih)\b/i;
 /** "the name is wrong", "namanya bukan Budi": about the name, not the name itself. */
 const ABOUT_THE_NAME = /^(not|wrong|incorrect|a typo|spel(t|led)|keliru|right|correct|fine|good|ok(ay)?|bukan|salah|sudah|udah|benar|betul)\b/i;
 /** The only thing that turns a read-back into a booking: a yes with nothing else in it. */
@@ -226,6 +226,7 @@ function isPlainRequest(text: string, service: Service | null, customer: string 
   const escape = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // "Sam But Not Sure" or "sam pending approval" is more than a name. Two words count only when written as a name.
   const written = customer ? (text.match(new RegExp(escape(customer), "iu"))?.[0] ?? "") : "";
+  if (NOT_A_NAME.test(written)) return false;
   if (written.includes(" ") && !written.split(" ").every((w) => /^\p{Lu}[\p{L}'.-]*$/u.test(w) && (w.length < 2 || w !== w.toUpperCase()))) return false;
   let rest = text.replace(/\?/g, ".");
   if (customer) rest = rest.replace(new RegExp(`(?:\\b(?:atas nama|a\\.n\\.?|an\\.?|nama saya|namaku|namanya|under(?: the name)?(?: of)?|(?:(?:my|the) )?name(?:'s| is))\\s*:?\\s+)${escape(customer)}(?![\\p{L}'-])`, "iu"), " ");
@@ -240,11 +241,11 @@ function isPlainRequest(text: string, service: Service | null, customer: string 
 /** A time in digits. Hours without "am" or "jam" need `hourAfter`, which knows what a house number looks like. */
 const CLOCK = /\b(?:jam|pukul|pkl)\s*\d{1,2}(?:[.:]\d{2})?(?:\s*(?:pagi|siang|sore|malam|am|pm)\b)?|\b\d{1,2}[.:]\d{2}(?:\s*(?:am|pm)\b)?(?!\d)|\b\d{1,2}\s*(?:am|pm)\b/gi;
 const HOUR_IN_LIST = hourAfter("at|about|or|and|to|for|in|do|make|make it|book|the|atau|dan|ke", "gi");
-/** Where a new thought starts, so that "I can't make 7am can you book 11" is a no and a request. */
+/** Where a new thought starts, so that "I can't make 7am can you book 11" is a no and a request. "7am and 11am" stays together. */
 const CLAUSE =
-  /[,;!?\n]+|\.(?!\d)|\s+[-–]\s+|(?=\b(?:can (?:you|i|we)|could (?:you|i|we)|please|instead of|rather than|except|other than|apart from|not (?:at |the |jam )?\d|so|because|cause|cos|since|as (?:i|we|my|the|it|that)|if|and|tapi|selain|kecuali|karena|soalnya|jadi|makanya|kalau)\b)|(?<!\b(?:anything|any ?time|all|everything) )(?=\bbut\b)|(?<!(?:n'?t|cannot|not|never|to|you|i|we|a|the|my|jangan|gak|nggak|tidak|mau|bisa) )(?=\bbook(?:ing)?\b)/i;
+  /[,;!?\n]+|\.(?!\d)|\s+[-–]\s+|(?=\b(?:can (?:you|i|we)|could (?:you|i|we)|please|instead of|rather than|except|other than|apart from|not (?:at |the |jam )?\d|so|because|cause|cos|since|as (?:i|we|my|the|it|that)|if|(?<!\d ?(?:am|pm)? )and|tapi|selain|kecuali|karena|soalnya|jadi|makanya|kalau)\b)|(?<!\b(?:anything|any ?time|all|everything) )(?=\bbut\b)|(?<!(?:n'?t|cannot|not|never|to|you|i|we|a|the|my|jangan|gak|nggak|tidak|mau|bisa) )(?=\bbook(?:ing)?\b)/i;
 const NO =
-  /\b(?:(?:ca|wo|do|does|did|is|are|would|could)n'?t|cannot|not|never|no (?:good|way|to)|unable|unavailable|impossible|except|(?:anything|any ?time|all|everything) but|instead of|rather than|other than|apart from|skip|avoid|too (?:\w+ )?(?:early|late|soon)|busy|working|clash\w*|conflict\w*|hard|tough|difficult|tricky|bad|worst|awkward|e?ngga?k?|gak?|gk|tidak|bukan|jangan|selain|kecuali|sibuk|bentrok|susah|terlalu|ke(?:pagi|siang|sore|malam)an)\b/i;
+  /\b(?:(?:ca|wo|do|does|did|is|are|would|could)n'?t|cannot|not|never|no (?:good|way|to)|unable|unavailable|impossible|except|(?:anything|any ?time|all|everything) but|instead of|rather than|other than|apart from|skip|avoid|too (?:\w+ )?(?:early|late|soon)|busy|working|clash\w*|conflict\w*|hard|tough|difficult|tricky|bad|worst|awkward|e?ngga?k?|gak?|gk|tidak|bukan|jangan|selain|kecuali|(?:ngg|g)ak?bisa|sibuk|bentrok|susah|terlalu|ke(?:pagi|siang|sore|malam)an)\b/i;
 /** "Why not 7am?", "I'm not home before 11am" and "jam 10 bisa gak?" are not a no to that time. */
 const NOT_A_NO =
   /\b(?:why not|if not|(?:why )?can'?t (?:you|we)|why can'?t i|don'?t mind|not (?:sure|yet|urgent|bad)|(?:n'?t|not)(?: [a-z]+){0,4} (?:before|until|till|after|earlier|later)|(?:bisa|ada|boleh|kosong|available)(?: [a-z\d.]+){0,3} (?:e?ngga?k?|gak?|gk|tidak)(?! (?:bisa|mau|cocok|ada|jadi))|(?:e?ngga?k?|gak?|gk|tidak) (?:masalah|apa))\b|\b(?:e?ngga?k?|gak?|gk|tidak)(?=(?: (?:kak|ya|min|dok|mas|mbak|sih|nih))*\s*$)|n'?t(?: [a-z]+){0,4} (?:before|until|till|after)\b/gi;
