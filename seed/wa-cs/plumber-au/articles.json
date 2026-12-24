@@ -1,12 +1,12 @@
 [
   { "id": "plp-hours", "title": "Opening hours", "body": "We work 7 days a week, 7:00 am to 5:00 pm Sydney time. Messages sent after hours still get prices and bookings here straight away." },
-  { "id": "plp-area", "title": "Service area", "body": "We come to you across Sydney's Inner West, including Newtown, Marrickville, Leichhardt, Ashfield and Strathfield (fictional business, so there is no shopfront to visit). For other suburbs, our team will check for you." },
-  { "id": "plp-booking", "title": "How booking works", "body": "Chat bookings are open from tomorrow up to 5 days ahead. The plumber arrives within two hours of the booked time. For a same-day visit, our team checks who is free." },
+  { "id": "plp-area", "title": "Service area", "body": "We come to you across Sydney's Inner West, including Newtown, Marrickville, Leichhardt, Ashfield and Strathfield (fictional business, so there is no shopfront to visit). For other suburbs, ask to talk to a person." },
+  { "id": "plp-booking", "title": "How booking works", "body": "Chat bookings are open from tomorrow up to 5 days ahead. The plumber arrives within two hours of the booked time. For a same-day visit, ask to talk to a person." },
   { "id": "plp-changes", "title": "Cancelling and rescheduling", "body": "Cancelling or rescheduling is free up to 24 hours before the booking. Changes are handled by our team, not by the AI assistant." },
   { "id": "plp-payment", "title": "Payment", "body": "You pay after the job is done, by card, PayID or bank transfer. No payment is taken through chat." },
   { "id": "plp-prices", "title": "Prices and discounts", "body": "Listed prices are in Australian dollars and include GST. The chat assistant can't give discounts or change prices." },
   { "id": "plp-quotes", "title": "Bigger jobs", "body": "Replacements, new installations and renovations are not priced in chat. Book a Call-Out and Quote and the plumber gives you a fixed quote before any work starts." },
   { "id": "plp-licence", "title": "Licence and insurance", "body": "This is a fictional business, so it has no licence number or insurance policy. For a real plumber, their licence number and insurance details would be shown here." },
-  { "id": "plp-guarantee", "title": "Workmanship", "body": "If the same problem comes back after our visit, message us here and our team will look into it." },
+  { "id": "plp-guarantee", "title": "Workmanship", "body": "If the same problem comes back after our visit, message us here and ask to talk to a person." },
   { "id": "plp-urgent", "title": "Urgent jobs", "body": "For a burst pipe, flooding or a gas smell, tell us here and a person on our team takes over the chat. Urgent and after-hours call-outs are not priced or booked by the AI assistant." }
 ]

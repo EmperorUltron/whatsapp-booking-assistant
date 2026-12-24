@@ -385,6 +385,7 @@ const PLUMBER_AU: Dict = {
     withAdmin: "Jess (Office) is replying",
     waiting: "online, someone from the team will join soon",
     intro: "Try being a customer of this plumber",
+    introBody: "Pick a scenario or type your own. The result shows up on the office side right away.",
     adminName: "Jess (Office)",
     fictional: "The business, prices and schedule in this demo are fictional",
   },
@@ -400,6 +401,10 @@ const PLUMBER_AU: Dict = {
     ...DICTS.en.bookings,
     empty: "No bookings yet. Pick the \"Check times & book\" scenario in the chat, then choose a time.",
     resources: { drains: "Plumbing & drains", gas: "Gas & hot water" },
+  },
+  trace: {
+    ...DICTS.en.trace,
+    guardLabels: { ...DICTS.en.trace.guardLabels, reply_dropped_human_lock: "AI reply dropped, a person had already taken over" },
   },
   footer: { ...DICTS.en.footer, otherExample: { label: "Another example: a clinic in Jakarta", href: "/en" } },
 };

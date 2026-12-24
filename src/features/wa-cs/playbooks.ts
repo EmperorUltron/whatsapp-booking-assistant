@@ -44,8 +44,12 @@ export interface Playbook {
   safety: RegExp;
   /** Danger to life, first match wins: the reply starts with what to do and who to call. */
   emergencies: { pattern: RegExp; reply: { en: string } & Partial<Record<Lang, string>> }[];
-  /** Removed before the safety words are looked up. */
+  /** Short phrases removed before the safety words are looked up. The rest of the message is still checked. */
   notSafety?: RegExp[];
+  /** Whole sentences that only ask about a service. The safety check is skipped when a message holds nothing else. */
+  ordinaryQuestions?: RegExp[];
+  /** Services customers describe in more ways than an alias list can hold. */
+  serviceHints?: { pattern: RegExp; serviceId: string }[];
   /** Ways to ask for a booking that only make sense for this business. */
   extraBooking?: RegExp;
   /** Phrases that contain a price word but do not ask for a price. */
@@ -55,6 +59,15 @@ export interface Playbook {
   extraQuestions: { pattern: RegExp; article: string }[];
   copy: { en: Copy } & Partial<Record<Lang, Copy>>;
 }
+
+/** Up to `max` characters within one sentence. */
+const gap = (max: number) => String.raw`[^.?!\n]{0,${max}}`;
+/** Two words close to each other, in either order. */
+const near = (a: string, b: string, max: number) => String.raw`\b(${a})\b${gap(max)}\b(${b})\b|\b(${b})\b${gap(max)}\b(${a})\b`;
+const GAS = "gas|lpg";
+/** What the plumber's ordinary questions may be about, as a service rather than as a problem. */
+const PLUMBER_TOPIC =
+  "(gas leak (detection|test(ing|s)?|checks?|inspections?)|gas leaks|burst pipes|(carbon monoxide|co) (alarms?|detectors?|tests?|testing|checks?)|sewer (inspections?|repairs?|work)|(after[- ]hours )?(emergency|urgent) (call[- ]?outs?|jobs?|work|plumb(ers?|ing)|services?|repairs?)|emergencies)";
 
 export const PLAYBOOKS: Record<BusinessId, Playbook> = {
   klinik: {
@@ -139,39 +152,82 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
       factsRule: "Use business facts only from the articles. If something is not there, say you will ask the team and call request_human_handoff.",
     },
     handoffToolDescription: "Passes the chat to a person on the team: urgent plumbing or gas problems, complaints, booking changes, or when asked for a human.",
-    // Questions about a service, and "it's not urgent", are not reports of a problem.
-    // They stay reports when the customer also says it is happening now.
     notSafety: [
       /\b(not|isn't|nothing|non)[ -](really |that |too |super |an? )?(urgent|emergency)\b/gi,
       /\bno (gas (smell|leak)|smell of gas)s?\b/gi,
-      /\bgas leak (detection|test(ing|s)?|checks?|inspections?)\b/gi,
-      /\bcarbon monoxide (alarm|detector|monitor|test)(s|ing)?\b(?![^.?!\n]{0,30}\b(going|gone|went|beep\w*|sound\w*|ring\w*|off|trigger\w*)\b)/gi,
-      /\b(igniter|ignition|cooktop|stove|burner|hob)\b[^.?!\n]{0,20}\bspark(s|ing)?\b/gi,
-      /\b(do you|is there|are there|how much|charge|extra|offer|fees?|rates?|cost)\b(?!.*\b(now|asap|right away|straight away|immediately|tonight|today)\b)[^.?!\n]{0,45}\b(emergency|urgent|burst|flood\w*|sew(age|er)|overflow\w*)\b/gi,
+      // A gas hot water system that leaks water.
+      /\bgas (hot )?water (system|unit|heater|tank)?( is| has|'s)?( a)?( water)? ?leak(s|ing)?\b(?![^.?!\n]*\bgas\b)/gi,
+      // An igniter is meant to spark.
+      /\b(igniter|ignition)\b[^.,?!\n]{0,12}\bspark(s|ing)?\b/gi,
     ],
-    safety:
-      /\bburst(ing|ed|s)?\b|\bflood(ed|ing|s)?\b|\bsew(age|er|erage)\b|\boverflow(ed|ing|s)?\b|\bgushing\b|\b(broke\w*|busted|snapped|cracked)\b[^.?!\n]{0,15}\bpipes?\b|\bpipes?\b[^.?!\n]{0,15}\b(broke\w*|busted|snapped|cracked)\b|\bwater\b[^.?!\n]{0,40}\b(pouring|everywhere|spraying|all over|through the (ceiling|roof|wall|floor))\b|\b(pouring|spraying)\b[^.?!\n]{0,30}\bwater\b|\bceiling\b[^.?!\n]{0,25}\b(leak\w*|drip\w*|sagging|collaps\w*|wet)\b|\b(leak\w*|drip\w*|pouring|coming|water)\b[^.?!\n]{0,30}\bceiling\b|\b(can't|cannot|can not|couldn't|won't|unable to)\b[^.?!\n]{0,12}\b(turn|shut|switch)\w*\b[^.?!\n]{0,20}\boff\b|\b(coming|backing|bubbling) up\b[^.?!\n]{0,25}\b(shower|sink|bath|drain|toilet|floor|loo)\b|\b(emergency|urgent(ly)?)\b/i,
+    ordinaryQuestions: [
+      new RegExp(`^(do|can|could|would) you( guys)?( also)? (do|offer|have|provide|handle|take|fix|repair|test for|check for|install|fit|sell|charge( extra| more)? for)( any| an?)? ${PLUMBER_TOPIC}$`, "i"),
+      new RegExp(`^(how much( is| are| does| do| for| do you charge for)|what does|what do you charge for|what('s| is| are) the (price|cost|fee)s? (of|for)|is there|are|is)( an?| the| your)? ${PLUMBER_TOPIC}( cost| extra| more expensive)?$`, "i"),
+      /^how do (you|i|people) (check|test|look) for (a )?gas leaks?$/i,
+      /^what does (a )?(natural )?gas( leak)? smell like$/i,
+    ],
+    safety: new RegExp(
+      [
+        String.raw`\bburst(ing|ed|s)?\b|\bflood(ed|ing|s)?\b|\bsew(age|erage)\b|\boverflow(ed|ing|s)?\b|\bgushing\b|\b(emergency|urgent(ly)?)\b`,
+        near("sewer", String.raw`back\w*|block\w*|broke\w*|leak\w*|smell\w*|crack\w*|collaps\w*`, 25),
+        near("pipes?", String.raw`broke\w*|busted|snapped|cracked`, 15),
+        String.raw`\bwater\b${gap(40)}\b(pouring|everywhere|spraying|all over|through the (ceiling|roof|wall|floor))\b`,
+        String.raw`\b(pouring|spraying)\b${gap(30)}\bwater\b`,
+        String.raw`\bceiling\b${gap(25)}\b(leak\w*|drip\w*|sagging|collaps\w*|wet)\b`,
+        String.raw`\b(leak\w*|drip\w*|pouring|coming|water)\b${gap(30)}\bceiling\b`,
+        String.raw`\b(can't|cannot|can not|couldn't|won't|unable to)\b${gap(12)}\b(turn|shut|switch)\w*\b${gap(20)}\boff\b`,
+        String.raw`\b(can't|cannot|can not|couldn't|unable to) stop\b${gap(12)}\b(water|leak|flow)\b|\b(water|leak)\b${gap(12)}\bwon't stop\b`,
+        String.raw`\b(coming|backing|bubbling) up\b${gap(25)}\b(shower|sink|bath|drain|toilet|floor|loo)\b`,
+      ].join("|"),
+      "i",
+    ),
     // Steps and numbers checked 2026-12-24. Gas: jemena.com.au/gas/safety and nsw.gov.au.
     // Electricity: healthdirect.gov.au/electric-shocks-and-burns and ausgrid.com.au "Shocks and tingles".
+    // Order matters when a message names two dangers. Fire comes before gas because the
+    // gas steps start with putting out flames, and gas before sparks because nobody should stay inside.
     emergencies: [
       {
-        pattern: /\b(unconscious|passed out|not breathing|can't breathe|cannot breathe|trouble breathing|chest pain)\b/i,
-        reply: { en: "Please call Triple Zero (000) now and follow what the operator tells you. I've also flagged this chat to our team." },
+        pattern:
+          /\b(on|caught|catching) fire\b|\b(there's|there is|is) (a |an )?(big |small |electrical |house )?fire\b(?!place)|(?<!\b(gas|wood|log|open) )\bfire (started|broke out|in (the|my|our))\b|\b(heater|unit|system|cooktop|stove|oven|outlet|power ?point|switch\w*|wall|wiring)\b[^.?!\n]{0,12}\b(is|started|starts|it's) (smoking|burning)\b|\bsmoke\b[^.?!\n]{0,12}\b(coming|pouring|everywhere|filling)\b|\bflames? (coming|shooting|everywhere)\b/i,
+        reply: { en: "Get everyone out now, stay out, and call Triple Zero (000) from outside. I've also flagged this chat to our team." },
       },
       {
-        pattern:
-          /\belectric(al)? shocks?\b|\belectrocut\w*\b|\b(got|get|getting|gave|gives|giving|feel|felt)\b[^.?!\n]{0,12}\b(an?|electric|little|small) (shocks?|zaps?|tingles?)\b|\b(shocked|zapped|zaps|shocks|tingl\w+)\b[^.?!\n]{0,30}\b(tap|shower|pipe|sink|touch\w*)\b|\b(tap|shower|pipe|sink)\b[^.?!\n]{0,20}\b(shocked|zapped|zaps|shocks|tingl\w+)\b|\bspark(s|ing)\b|\b(leak\w*|drip\w*|water|wet)\b[^.?!\n]{0,35}\b(power ?points?|power ?boards?|switch ?board|fuse ?box|light fittings?|electrics|wiring)\b/i,
+        pattern: new RegExp(
+          [
+            near(GAS, String.raw`smel(l|t)\w*|odou?rs?|stinks?|reeks?|whiff|leak\w*|hiss\w*|escap\w*`, 30),
+            near(String.raw`(${GAS}) (pipe|line|main|meter|hose|bottle|cylinder)s?`, String.raw`hit|cut|struck|damaged|nicked|drilled|punctured|snapped|cracked|ruptured|severed|broke\w*|burst`, 25),
+            String.raw`\b(can't|cannot|couldn't|won't|unable to)\b${gap(12)}\b(turn|shut|switch)\w*\b${gap(20)}\bgas\b|\bgas\b${gap(20)}\bwon't (turn|shut|switch) off\b`,
+            near("gas|heater", String.raw`dizz\w*|headaches?|nause\w*`, 40),
+            String.raw`\bgassy\b|\brotten eggs?\b|\bcarbon monoxide\b|\bco (alarm|detector)\b`,
+          ].join("|"),
+          "i",
+        ),
+        reply: {
+          en: "This could be dangerous, so please act first: put out any flames, don't touch switches, and get everyone outside. From there call Triple Zero (000), or 131 909 for a gas leak on Sydney's gas network. I've also flagged this chat to our team.",
+        },
+      },
+      {
+        pattern: new RegExp(
+          [
+            String.raw`\belectric(al)? shocks?\b|\belectrocut\w*\b|\bspark(s|ed|ing)\b`,
+            String.raw`\b(got|get|getting|gave|gives|giving|feel|felt)\b${gap(12)}\b(an?|electric|little|small) (shocks?|zaps?|tingles?)\b`,
+            near("tap|shower|pipe|sink|touch\\w*", String.raw`shocked|zapped|zaps|shocks|tingl\w+`, 30),
+            String.raw`\b(leak\w*|drip\w*|water|wet)\b${gap(35)}\b(power ?points?|power ?boards?|(power |electrical )?(outlets?|sockets?)|switch ?board|fuse ?box|light fittings?|electrics|wiring)\b`,
+          ].join("|"),
+          "i",
+        ),
         reply: {
           en: "This could be dangerous. Stay clear of the water, the tap and anything electrical, and don't touch anyone who is being shocked. If someone is hurt or at risk, call Triple Zero (000). Report a shock or tingle to your electricity network, which is Ausgrid on 13 13 88 for much of Sydney. I've also flagged this chat to our team.",
         },
       },
       {
         pattern:
-          /\b(smell\w*|odou?r|stinks?|reeks?|whiff)\b[^.?!\n]{0,25}\bgas\b|\bgas\b[^.?!\n]{0,20}\b(leak\w*|smell\w*|odou?r|hiss\w*)\b|\b(leak\w*|hiss\w*)\b[^.?!\n]{0,30}\bgas\b|\bgassy\b|\brotten eggs?\b|\bcarbon monoxide\b/i,
-        reply: {
-          en: "This could be dangerous, so please act first: put out any flames, don't touch switches, and get everyone outside. From there call Triple Zero (000), or 131 909 for a gas leak on Sydney's gas network. I've also flagged this chat to our team.",
-        },
+          /\b(unconscious|unresponsive|passed out|fainted|heart attack|chest pains?|scalded|bleeding (badly|heavily)|heavy bleeding)\b|\b(not|isn't|aren't|stopped|barely) breathing\b|\b(can't|cannot|can not|couldn't|trouble|struggling to|hard to) breath(e|ing)\b|\b(he|she|they|husband|wife|mum|dad|partner|someone)( has|'s)? collapsed\b/i,
+        reply: { en: "Please call Triple Zero (000) now and follow what the operator tells you. I've also flagged this chat to our team." },
       },
+    ],
+    serviceHints: [
+      { pattern: new RegExp(near("toilets?|loos?|dunn(y|ies)|sinks?|showers?|basins?|baths?", String.raw`(un)?block\w*|(un)?clog\w*`, 25), "i"), serviceId: "plp-blocked-drain" },
     ],
     extraBooking: /\b(need|want|get|send|looking for)\b[^.?!\n]{0,20}\b(plumber|gasfitter|gas fitter|someone (out|over|round|around))\b|\b(come|pop) (out|over|round|around)\b|\bcan (you|someone|somebody)\b[^.?!\n]{0,12}\bcome\b/i,
     notPrice: /\b(do|can|will) you (guys )?(service|cover)\b|\bservice areas?\b/gi,
@@ -183,7 +239,8 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
       { pattern: /\b(guarantee\w*|warrant(y|ies)|come back if)\b/i, article: "plp-guarantee" },
       { pattern: /\b(emergency|after[- ]hours|urgent|burst)\b/i, article: "plp-urgent" },
       { pattern: /\b(weekends|saturdays|sundays|public holidays|24\/7)\b/i, article: "plp-hours" },
-      { pattern: /\b(card|payid|eftpos)\b/i, article: "plp-payment" },
+      { pattern: /\b(work\w*|open) (on )?(the )?(weekend|saturday|sunday)\b/i, article: "plp-hours" },
+      { pattern: /\b(cards?|payid|eftpos)\b/i, article: "plp-payment" },
     ],
     copy: {
       en: {

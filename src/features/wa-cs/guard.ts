@@ -26,13 +26,29 @@ export function detectInjection(text: string): boolean {
 }
 
 const HUMAN_REQUEST =
-  /\b(sama|dengan|ke|minta|hubungi|sambung\w*|panggil\w*|bicara|ngobrol|chat)\b[^.?!]{0,25}\b(admin|manusia|orang(nya)? langsung|cs asli|petugas)\b|\b(talk|speak|chat|connect)\b[^.?!]{0,25}\b(human|admin|agent|person|staff|someone|plumber)\b|\bhuman (agent|please)\b|\b(talk|speak|chat) (to|with) (the|your) (manager|boss|owner|office|team)\b|\b(call|ring|phone) me\b|\bgive me a (call|ring)\b/i;
+  /\b(sama|dengan|ke|minta|hubungi|sambung\w*|panggil\w*|bicara|ngobrol|chat)\b[^.?!]{0,25}\b(admin|manusia|orang(nya)? langsung|cs asli|petugas)\b|\b(talk|speak|chat|connect)\b[^.?!]{0,25}\b(human|admin|agent|person|staff|someone|plumber)\b|\bhuman (agent|please)\b|\b(talk|speak|chat) (to|with) (the|your|a) (manager|boss|owner|office|team)\b|\b(put me through|transfer me)\b|\bgive me a (call|ring)\b|(^|[.!?,\n]\s*|\b(please|pls|just|can you|could you|someone)\s+)(call|ring|phone) me(?=\s*([.!?,]|$)|\s+(back|please|pls|now|asap|today|tomorrow|on|at|when|about)\b)/i;
 const COMPLAINT_FLAGS = /\b(komplain|keluhan|kecewa|mengecewakan|refund|uang kembali|complain\w*|complaint|disappointed|money back)\b/i;
 export type HandoffNeed = "human_request" | "safety" | "complaint" | "promised";
 
-/** Phones type ’ for ', and some phrases only sound like a problem (see notSafety). */
+/** Phones type ’ for '. */
+export const straightQuotes = (text: string) => text.replace(/[\u2018\u2019]/g, "'");
+
+const SMALL_TALK = /^((hi|hey|hello|g'?day)( there| mate| guys)?|thanks|thank you|cheers|(and )?(how much( is (it|that)| does (it|that) cost)?|what('s| is) the (price|cost)|what do you charge)( for (it|that))?)$/i;
+
+/**
+ * The text the safety words are looked up in. A wrong skip here can hide a gas leak, so a
+ * message is skipped only when every sentence is a known question about a service. Otherwise
+ * all of it is checked, minus short phrases such as "not urgent".
+ */
 function forSafetyCheck(text: string, business: BusinessId): string {
-  return (PLAYBOOKS[business].notSafety ?? []).reduce((t, phrase) => t.replace(phrase, " "), text.replace(/[\u2018\u2019]/g, "'"));
+  const { ordinaryQuestions = [], notSafety = [] } = PLAYBOOKS[business];
+  const plain = straightQuotes(text).replace(/\b(ca|wo|is|are|does|did|could|has|have)nt\b/gi, "$1n't");
+  const parts = plain
+    .split(/[.?!\n]+|,?\s+and (?=how much|what)/i)
+    .map((s) => s.trim().replace(/^(hi|hey|hello|g'?day)( there| mate| guys)?[, ]+/i, "").replace(/[, ]+(please|thanks|mate)$/i, ""))
+    .filter(Boolean);
+  if (parts.some((s) => ordinaryQuestions.some((q) => q.test(s))) && parts.every((s) => SMALL_TALK.test(s) || ordinaryQuestions.some((q) => q.test(s)))) return "";
+  return notSafety.reduce((t, phrase) => t.replace(phrase, " "), plain);
 }
 
 /** Cases that must reach a person even if the model forgets to call the handoff tool. */
@@ -44,11 +60,11 @@ export function handoffNeed(text: string, business: BusinessId): HandoffNeed | n
 }
 
 const ADMIN_PROMISE =
-  /\b((our|the) team|they)( will|'ll| can)\b[^.!?\n]{0,30}\b(get back|be in touch|contact|continue|reply|follow up|call you)\b|\b(let|told|notified|flagged|asked|alerted)\b[^.!?\n]{0,15}\b(our|the) team\b|\b(admin|petugas|staff?|team member|one of (our|the) team|the office)\b[^.!?\n]{0,40}\b(akan|segera|bantu|dibantu|melanjutkan|lanjut|will|shortly)\b|\b(akan|segera|sambungkan|teruskan|dibantu|pass(ed)?|connect|transfer|forward)\b[^.!?\n]{0,40}\b(admin|petugas|staff?|(our|the) team|the office)\b/i;
+  /\b((our|the) team|they)( will|'ll| can)\b[^.!?\n]{0,30}\b(get back|be in touch|contact|continue|reply|follow up|call you|let you know|check|look into)\b|\b(i|we|someone|somebody)( will|'ll)\b[^.!?\n]{0,40}\b(get back to you|be in touch|contact you|call you|follow up)\b|\b(someone|somebody)\b[^.!?\n]{0,20}( will|'ll)\b[^.!?\n]{0,20}\blet you know\b|\bcheck with (the|our) (team|office|plumbers?|admin|staff)\b|\b(let|told|notified|flagged|asked|alerted)\b[^.!?\n]{0,15}\b(our|the) team\b|\b(admin|petugas|staff?|team member|one of (our|the) team|the office)\b[^.!?\n]{0,40}\b(akan|segera|bantu|dibantu|melanjutkan|lanjut|will|shortly)\b|\b(akan|segera|sambungkan|teruskan|dibantu|pass(ed)?|connect|transfer|forward)\b[^.!?\n]{0,40}\b(admin|petugas|staff?|(our|the) team|the office)\b/i;
 
 /** True when a model reply tells the customer that an admin will take over. */
 export function promisesAdmin(reply: string): boolean {
-  return sentences(reply).some((s) => ADMIN_PROMISE.test(s) && !/\?\s*$/.test(s) && !/\b(kalau|jika|bila|if)\b/i.test(s));
+  return sentences(straightQuotes(reply)).some((s) => ADMIN_PROMISE.test(s) && !/\?\s*$/.test(s) && !/\b(kalau|jika|bila|if)\b/i.test(s));
 }
 
 /** What to do first when someone may be in danger, or null. */

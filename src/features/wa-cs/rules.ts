@@ -1,6 +1,6 @@
 import type { BusinessId } from "./businesses";
 import { addDays, formatDate, formatMoney, formatTime, inPeriod, weekday } from "./dates";
-import { emergencyReply, handoffNeed, type HandoffNeed } from "./guard";
+import { emergencyReply, handoffNeed, straightQuotes, type HandoffNeed } from "./guard";
 import { copyFor, PLAYBOOKS, type Topic } from "./playbooks";
 import { BOOKING_DAYS, personName, type Article, type Lang, type Period, type Service } from "./schema";
 import { executeTool, priceKey, type ToolContext } from "./tools";
@@ -39,15 +39,17 @@ export function parseDate(input: string, today: string): string | null {
       return `${year}-${mmdd}` >= today ? `${year}-${mmdd}` : `${year + 1}-${mmdd}`;
     }
   }
-  const slashed = t.match(/\b(\d{1,2})\/(\d{1,2})\b/);
-  // Day first in both countries. "24/7" is not a date.
-  if (slashed && slashed[0] !== "24/7" && Number(slashed[1]) >= 1 && Number(slashed[1]) <= 31 && Number(slashed[2]) >= 1 && Number(slashed[2]) <= 12) {
+  if (/\b(lusa|day after tomorrow)\b/.test(t)) return addDays(today, 2);
+  if (/\b(besok|bsk|tomorrow)\b/.test(t)) return addDays(today, 1);
+  // Day first in both countries. "24/7", "1/2 inch" and "3/12 Smith St" are not dates.
+  const slashed = t.match(
+    /(?<!\b(?:unit|apt|apartment|flat|shop|suite|lot|no|number)\.?\s*)(?<![\d/])\b(?!24\/7\b)(\d{1,2})\/(\d{1,2})\b(?!\s*("|-?inch|in\b|mm\b|an? hour|hour|price)|(\s+[a-z']+){1,3}\s+(st|street|rd|road|ave|avenue|dr|drive|ln|lane|pl|place|cres|crescent|pde|parade|hwy|highway|ct|court|tce|terrace)\b)/,
+  );
+  if (slashed && Number(slashed[1]) >= 1 && Number(slashed[1]) <= 31 && Number(slashed[2]) >= 1 && Number(slashed[2]) <= 12) {
     const mmdd = `${slashed[2]!.padStart(2, "0")}-${slashed[1]!.padStart(2, "0")}`;
     const year = Number(today.slice(0, 4));
     return `${year}-${mmdd}` >= today ? `${year}-${mmdd}` : `${year + 1}-${mmdd}`;
   }
-  if (/\b(lusa|day after tomorrow)\b/.test(t)) return addDays(today, 2);
-  if (/\b(besok|bsk|tomorrow)\b/.test(t)) return addDays(today, 1);
   if (/\b(hari ini|today|sekarang)\b/.test(t)) return today;
   for (const [re, day] of WEEKDAYS) {
     if (re.test(t)) return addDays(today, (day - weekday(today) + 7) % 7 || 7);
@@ -80,13 +82,17 @@ export function parseTime(input: string): string | null {
   return `${String(h).padStart(2, "0")}:${min}`;
 }
 
-const NAME_STOP = /\b(ada|ya|yah|kak|min|dong|untuk|buat|jam|besok|lusa|hari|tanggal|pagi|siang|sore|malam|slot|kosong|mau|bisa|please|for|on|at|tomorrow|is|are|and|dan|thanks|makasih)\b/i;
+const NAME_STOP = /\b(ada|ya|yah|kak|min|dong|untuk|buat|jam|besok|lusa|hari|tanggal|pagi|siang|sore|malam|slot|kosong|mau|bisa|please|for|on|at|tomorrow|is|are|and|dan|from|here|thanks|makasih)\b/i;
 
-export function parseName(input: string, askedForName = false): string | null {
-  const m = input.match(/\b(?:atas nama|a\.n\.?|an\.|nama saya|namaku|under the name|name is|name of)\s*:?\s+([^,.!?\n]{2,60})/iu);
+/** In Indonesian "an Budi" is short for "a.n. Budi"; in English "an" is an article. */
+export function parseName(input: string, askedForName = false, lang: Lang = "en"): string | null {
+  const text = straightQuotes(input);
+  const m =
+    text.match(/\b(?:atas nama|a\.n\.?|an\.|nama saya|namaku|under the name|name is|name's|name of)\s*:?\s+([^,.!?\n]{2,60})/iu) ??
+    (lang === "id" ? text.match(/\ban\s+([^,.!?\n]{2,60})/iu) : null);
   let raw = m?.[1];
-  const answer = input.trim().replace(/^(it['’]?s|it is|this is|i['’]?m|i am|name['’]?s|call me)\s+/i, "");
-  if (!raw && askedForName && /^[\p{L}'’. -]{2,40}$/u.test(answer)) raw = answer;
+  const answer = text.trim().replace(/^(it'?s|it is|this is|i'?m|i am|call me)\s+/i, "");
+  if (!raw && askedForName && !YES_ONLY.test(answer) && /^[\p{L}'’. -]{2,40}$/u.test(answer.replace(/[.!]+$/, ""))) raw = answer.replace(/[.!]+$/, "");
   if (!raw) return null;
   const stop = raw.search(NAME_STOP);
   const name = (stop > 0 ? raw.slice(0, stop) : stop === 0 ? "" : raw).trim().split(/\s+/).slice(0, 4).join(" ");
@@ -112,7 +118,7 @@ const INTENT = {
   booking: /\b(booking|book|reservasi|daftar(?! harga)|janji|appointment|schedule me|jadwalkan)\b/i,
   slots: /\b(slot|jadwal|kosong|tersedia|available|availability|free times?|times are free)\b/i,
   price: /\b(harga\w*|biaya\w*|tarif|berapa(an)?|price\w*|rates|cost|how much|layanan|services?)\b/i,
-  hours: /\b(jam (buka|berapa|operasional)|buka|tutup|open|close|(opening|business|trading|your|what) hours)\b/i,
+  hours: /^\s*hours\b|\b(jam (buka|berapa|operasional)|buka|tutup|open|close|(opening|business|trading|your|what) hours|(opening|closing) times?)\b/i,
   address: /\b(alamat|lokasi|di ?mana|address|location|where|parkir|parking)\b/i,
   payment: /\b(bayar|pembayaran|qris|transfer|debit|cash|pay|payment)\b/i,
   change: /\b(batal\w*|cancel\w*|reschedul\w*|ubah jadwal|ganti jadwal|pindah jadwal|pindah jam)\b/i,
@@ -138,6 +144,9 @@ export interface RulesInput {
 const BOOKING_QUESTION =
   /(untuk hari apa|layanan apa|mau pilih|hari lain|tanggal lain|atas nama siapa|which day|which service|which one (would|works)|another (day|date)|what name should i put|cekkan jadwalnya|check the schedule|check free times)/i;
 const YES = /^\s*(ya|iya|boleh|mau|yes|yep|yeah|yup|sure|ok(ay)?|please)\b/i;
+const YES_ONLY = /^\s*(ya|iya|yes|yep|yeah|yup|sure|ok(ay)?|no|nope|tidak|please|yes please)\s*[.!]*$/i;
+/** "ok thanks", "sure, I'll think about it": polite, but not a yes to booking. */
+const NOT_YET = /^\s*(ok(ay)?|ya|iya)\b.*\b(thanks|thank you|cheers|ta|makasih|terima ?kasih)\b|\b(think about it|let you know|get back to you|don't|do not|no need|not (now|yet)|maybe later|kabari|pikir\w*|nanti (dulu|saja|aja)|jangan|nggak|gak|tidak|belum)\b/i;
 const ASK_NAME = { id: "atas nama siapa", en: "what name should I put" };
 
 export function handoffReason(need: HandoffNeed, text: string, lang: Lang, business: BusinessId): string {
@@ -158,7 +167,8 @@ export function handoffReply(need: HandoffNeed, text: string, lang: Lang, busine
 }
 
 export async function runRules(input: RulesInput, ctx: ToolContext): Promise<string> {
-  const { text, lang, services, articles, today } = input;
+  const { lang, services, articles, today } = input;
+  const text = straightQuotes(input.text);
   const id = lang === "id";
   const { business } = ctx;
   const playbook = PLAYBOOKS[business.id];
@@ -170,6 +180,10 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     const a = articles.find((x) => x.id === articleId);
     return a ? (id ? a.bodyId : a.bodyEn) : "";
   };
+  const serviceIn = (message: string) => {
+    const hint = playbook.serviceHints?.find((h) => h.pattern.test(message));
+    return services.find((s) => s.id === hint?.serviceId) ?? findService(message, services);
+  };
   const article = (topic: Topic) => articleBody(playbook.articles[topic]);
 
   const need = handoffNeed(text, business.id) ?? (has(text, INTENT.change) ? "human_request" : null);
@@ -180,7 +194,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
 
   const askedForName = Boolean(input.lastReply?.toLowerCase().includes(ASK_NAME[lang].toLowerCase()));
   // A booking committed by a parallel message can push this one out of openMessages.
-  const newestFirst = [text, ...[...input.openMessages].reverse()];
+  const newestFirst = [text, ...input.openMessages.map(straightQuotes).reverse()];
   const pick = <T>(fn: (s: string) => T | null): T | null => {
     for (const m of newestFirst) {
       const v = fn(m);
@@ -195,7 +209,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const asksBooking = (m: string) => has(m, INTENT.booking) || Boolean(playbook.extraBooking?.test(m));
   const bookingNow = asksBooking(text) || (has(text, INTENT.slots) && !asksPrice);
   const bookingOpen = BOOKING_QUESTION.test(input.lastReply ?? "") || input.openMessages.some((m) => asksBooking(m) || has(m, INTENT.slots));
-  const answersBooking = askedForName || YES.test(text) || parseTime(text) !== null || parseDate(text, today) !== null || findService(text, services) !== null;
+  const saysYes = YES.test(text) && !NOT_YET.test(text);
+  const answersBooking = askedForName || saysYes || parseTime(text) !== null || parseDate(text, today) !== null || serviceIn(text) !== null;
   const isQuestion = has(priceText, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment) || playbook.extraQuestions.some((q) => q.pattern.test(text));
 
   if (bookingNow || (bookingOpen && answersBooking && !isQuestion)) {
@@ -206,7 +221,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   if (has(text, INTENT.discount)) parts.push(article("discount"));
   if (has(priceText, INTENT.price)) {
     await executeTool("list_services_and_prices", {}, ctx);
-    const s = findService(text, services);
+    const s = serviceIn(text);
     if (s) {
       parts.push(
         id
@@ -231,8 +246,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     return `${greet}${parts.join(parts.some((p) => p.includes("\n")) ? "\n\n" : " ")}`;
   }
 
-  if (has(text, INTENT.thanks)) return copy.thanks;
-  const service = findService(text, services);
+  if (has(text, INTENT.thanks) || (YES.test(text) && !saysYes)) return copy.thanks;
+  const service = serviceIn(text);
   if (service) {
     await executeTool("list_services_and_prices", {}, ctx);
     return id
@@ -242,12 +257,12 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   return has(text, INTENT.greeting) ? copy.welcome : copy.notUnderstood;
 
   async function bookingFlow(): Promise<string> {
-    const service = pick((m) => findService(m, services));
+    const service = pick(serviceIn);
     const date = pick((m) => parseDate(m, today));
     // A time or part of the day only counts from the message that also set or followed the date.
     const time = parseTime(text) ?? (askedForName ? pick(parseTime) : null);
     const period = time ? null : pick(parsePeriod);
-    const customer = parseName(text, askedForName) ?? pick((m) => parseName(m)) ?? input.knownName;
+    const customer = parseName(text, askedForName, lang) ?? pick((m) => parseName(m, false, lang)) ?? input.knownName;
 
     if (service || customer || date) {
       await executeTool(
