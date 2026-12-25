@@ -105,7 +105,7 @@ export interface Dict {
     guardLabels: Record<TurnGuard, string>;
     fallback: (r: string) => string;
   };
-  footer: { builtBy: string; sourceCode: string; privacy: string; otherExample: { label: string; href: string } };
+  footer: { builtBy: string; privacy: string; otherExample: { label: string; href: string } };
   errors: { rateLimited: string; generic: string; offline: string; expired: string; conflict: string; retry: string; loadFailed: string };
 }
 
@@ -230,7 +230,7 @@ const DICTS: Record<Lang, Dict> = {
       },
       fallback: (r) => `Pindah penyedia: ${r}`,
     },
-    footer: { builtBy: "Dibuat oleh", sourceCode: "Kode sumber", privacy: "Privasi", otherExample: { label: "Contoh lain: tukang ledeng di Sydney", href: "/au" } },
+    footer: { builtBy: "Dibuat oleh", privacy: "Privasi", otherExample: { label: "Contoh lain: tukang ledeng di Sydney", href: "/au" } },
     errors: {
       rateLimited: "Pesannya terlalu cepat. Tunggu sebentar lalu coba lagi.",
       generic: "Ada gangguan. Coba kirim ulang ya.",
@@ -361,7 +361,7 @@ const DICTS: Record<Lang, Dict> = {
       },
       fallback: (r) => `Switched provider: ${r}`,
     },
-    footer: { builtBy: "Built by", sourceCode: "Source code", privacy: "Privacy", otherExample: { label: "Another example: a plumber in Sydney", href: "/au" } },
+    footer: { builtBy: "Built by", privacy: "Privacy", otherExample: { label: "Another example: a plumber in Sydney", href: "/au" } },
     errors: {
       rateLimited: "Too many messages. Wait a moment and try again.",
       generic: "Something went wrong. Please send it again.",

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CONTACT } from "@/lib/core/contact";
+import { AUTHOR } from "@/lib/core/author";
 
 export const metadata: Metadata = {
   title: "Kebijakan privasi / Privacy policy | Demo CS WhatsApp AI",
@@ -12,7 +12,7 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
   {
     lang: "id",
     title: "Kebijakan privasi",
-    updated: "Berlaku sejak 22 Desember 2026",
+    updated: "Berlaku sejak 25 Desember 2026",
     intro:
       "Klinik Sehat Prima dan Paperbark Lane Plumbing adalah usaha fiktif. Situs ini demo teknis buatan Daffa Adsya Digital, bukan layanan kesehatan atau jasa ledeng. Jangan mengirim data kesehatan, identitas asli, atau rahasia ke demo ini.",
     parts: [
@@ -42,16 +42,16 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
         items: [
           "Sesi yang tidak dibuka selama 24 jam tidak bisa diakses lagi. Isinya, termasuk nomor WhatsApp, dihapus dari database saat pembersihan otomatis berikutnya.",
           "Untuk menghapus nomor WhatsApp sekarang juga, kirim PUTUS dari WhatsApp atau tekan Putuskan di demo.",
-          "Untuk menghapus seluruh chat dan booking percobaan sekarang juga, tekan tombol reset di demo.",
+          "Untuk menghapus seluruh chat dan booking percobaan di satu contoh usaha sekarang juga, tekan tombol reset di halaman contoh itu.",
         ],
       },
-      { heading: "Kontak", items: [`Pertanyaan soal data di demo ini: ${CONTACT.name}, ${CONTACT.email}.`] },
+      { heading: "Pengelola demo", items: [`${AUTHOR}. Selama sesi masih aktif, chat, booking percobaan, dan nomor WhatsApp bisa dihapus sendiri dengan cara di atas. Setelah itu, semuanya dihapus saat pembersihan otomatis berikutnya.`] },
     ],
   },
   {
     lang: "en",
     title: "Privacy policy",
-    updated: "Effective 22 December 2026",
+    updated: "Effective 25 December 2026",
     intro:
       "Klinik Sehat Prima and Paperbark Lane Plumbing are fictional businesses. This site is a technical demo by Daffa Adsya Digital, not a health or plumbing service. Do not send health data, real identity details or secrets to it.",
     parts: [
@@ -81,10 +81,10 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
         items: [
           "A session that is not opened for 24 hours can no longer be accessed. Its contents, WhatsApp number included, are deleted from the database at the next automatic clean-up.",
           "To delete your WhatsApp number right away, send STOP on WhatsApp or press Disconnect in the demo.",
-          "To delete all chats and trial bookings right away, press the reset button in the demo.",
+          "To delete all chats and trial bookings for one example business right away, press the reset button on its page.",
         ],
       },
-      { heading: "Contact", items: [`Questions about data in this demo: ${CONTACT.name}, ${CONTACT.email}.`] },
+      { heading: "Who runs this demo", items: [`${AUTHOR}. While your session is active, you can delete your chats, trial bookings and WhatsApp number yourself in the ways described above. After that, the next automatic clean-up deletes them.`] },
     ],
   },
 ];
