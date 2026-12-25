@@ -12,14 +12,14 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
   {
     lang: "id",
     title: "Kebijakan privasi",
-    updated: "Berlaku sejak 25 Desember 2026",
+    updated: "Berlaku sejak 26 Desember 2026",
     intro:
       "Klinik Sehat Prima dan Paperbark Lane Plumbing adalah usaha fiktif. Situs ini demo teknis buatan Daffa Adsya Digital, bukan layanan kesehatan atau jasa ledeng. Jangan mengirim data kesehatan, identitas asli, atau rahasia ke demo ini.",
     parts: [
       {
         heading: "Data yang disimpan",
         items: [
-          "Isi chat dan booking percobaan yang dibuat di demo.",
+          "Isi chat dan booking percobaan yang dibuat di demo. Contoh tukang ledeng juga meminta alamat dan nomor telepon; pakai yang karangan saja.",
           "Kalau WhatsApp disambungkan: nomor WhatsApp atau ID pengguna WhatsApp, dan status kirim pesan. Layar demo hanya menampilkan 4 digit terakhir nomornya.",
           "Satu cookie sesi per contoh usaha supaya demo mengenali percakapan yang sama. Tidak ada cookie iklan atau analitik.",
           "Alamat IP, dipakai sebentar untuk membatasi jumlah permintaan.",
@@ -51,14 +51,14 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
   {
     lang: "en",
     title: "Privacy policy",
-    updated: "Effective 25 December 2026",
+    updated: "Effective 26 December 2026",
     intro:
       "Klinik Sehat Prima and Paperbark Lane Plumbing are fictional businesses. This site is a technical demo by Daffa Adsya Digital, not a health or plumbing service. Do not send health data, real identity details or secrets to it.",
     parts: [
       {
         heading: "What is stored",
         items: [
-          "Chat messages and trial bookings made in the demo.",
+          "Chat messages and trial bookings made in the demo. The plumber example also asks for an address and a phone number; please make them up.",
           "If you connect WhatsApp: your WhatsApp number or WhatsApp user ID, and message delivery status. The demo only shows the last 4 digits of the number.",
           "One session cookie per example business that keeps your conversation together. No advertising or analytics cookies.",
           "Your IP address, used briefly to limit the number of requests.",
