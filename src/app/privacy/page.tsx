@@ -42,10 +42,10 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
         items: [
           "Sesi yang tidak dibuka selama 24 jam tidak bisa diakses lagi. Isinya, termasuk nomor WhatsApp, dihapus dari database saat pembersihan otomatis berikutnya.",
           "Untuk menghapus nomor WhatsApp sekarang juga, kirim PUTUS dari WhatsApp atau tekan Putuskan di demo.",
-          "Untuk menghapus seluruh chat dan booking percobaan sekarang juga, tekan tombol reset di demo.",
+          "Untuk menghapus seluruh chat dan booking percobaan di satu contoh usaha sekarang juga, tekan tombol reset di halaman contoh itu.",
         ],
       },
-      { heading: "Pengelola demo", items: [`${AUTHOR}. Chat, booking percobaan, dan nomor WhatsApp bisa dihapus sendiri dengan cara di atas.`] },
+      { heading: "Pengelola demo", items: [`${AUTHOR}. Selama sesi masih aktif, chat, booking percobaan, dan nomor WhatsApp bisa dihapus sendiri dengan cara di atas. Setelah itu, semuanya dihapus saat pembersihan otomatis berikutnya.`] },
     ],
   },
   {
@@ -81,10 +81,10 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
         items: [
           "A session that is not opened for 24 hours can no longer be accessed. Its contents, WhatsApp number included, are deleted from the database at the next automatic clean-up.",
           "To delete your WhatsApp number right away, send STOP on WhatsApp or press Disconnect in the demo.",
-          "To delete all chats and trial bookings right away, press the reset button in the demo.",
+          "To delete all chats and trial bookings for one example business right away, press the reset button on its page.",
         ],
       },
-      { heading: "Who runs this demo", items: [`${AUTHOR}. You can delete your chats, trial bookings and WhatsApp number yourself in the ways described above.`] },
+      { heading: "Who runs this demo", items: [`${AUTHOR}. While your session is active, you can delete your chats, trial bookings and WhatsApp number yourself in the ways described above. After that, the next automatic clean-up deletes them.`] },
     ],
   },
 ];
