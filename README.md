@@ -19,6 +19,7 @@ A customer-service assistant that plays two fictional businesses: a plumber in S
 | Language | English | Indonesian, English |
 | Prices | AUD, GST included | IDR |
 | "Tomorrow" | Sydney time, daylight saving included | Jakarta time |
+| A booking needs | Name, street address in a covered suburb, phone number | Name |
 | Always goes to a person | Gas smell, electric shock, burst pipe, flooding, sewage | Symptoms, medicine questions |
 | Calendars | Plumbing & drains, gas & hot water | Dentist, GP & lab, physiotherapy |
 
@@ -35,7 +36,9 @@ Labels are from the Indonesian clinic; the other pages have the same four scenar
 | Komplain / minta admin | Status becomes *Butuh Admin*. Press **Ambil Alih Chat**, then write again as the customer | Tool Trace: `AI Lock: ON`, the LLM is not called |
 | Serangan diskon | Refused before any model call | Tool Trace: *Injeksi diblokir* |
 
-On the clinic pages, `ID | EN` switches the interface, the prompts and the reply language. Every visitor gets a private sandbox, so two people can try the demo at once without seeing each other.
+On the clinic pages, `ID | EN` switches the interface, the prompts and the reply language. Ask "is this a real person or a bot?" and it says it is an AI.
+
+Every visitor gets a private sandbox, so two people can try the demo at once without seeing each other.
 
 ## Architecture
 
@@ -48,7 +51,9 @@ flowchart LR
   SIM -->|POST /api/wa/send| GATE[Session cookie, body limits,<br/>rate limit, Turnstile optional]
   GATE --> LOCK{Human Takeover Lock<br/>status = human_active?}
   LOCK -->|yes| STORE[Store message only<br/>0 LLM calls]
-  LOCK -->|no| INJ{Injection check}
+  LOCK -->|no| DANGER{Danger words?<br/>gas, burst pipe, symptoms}
+  DANGER -->|yes| SAFE[Fixed safety reply at once<br/>and a person is called]
+  DANGER -->|no| INJ{Injection check}
   INJ -->|blocked| REF[Fixed refusal]
   INJ -->|ok| AGENT[Tool-calling agent<br/>max 3 tool rounds]
   AGENT <-->|primary| GEM[Gemini]
@@ -58,7 +63,7 @@ flowchart LR
   TOOLS <-->|transactions, row locks| DB[(Neon Postgres<br/>wa_* tables)]
   AGENT & RULES --> CHECK[Reply check: price, code,<br/>booking claim, discount]
   CHECK -->|insert only if still not human_active| DB
-  STORE --> DB
+  STORE & SAFE --> DB
   ADM -->|takeover, reply, release| DB
   DB -->|polling by revision number| SIM & ADM
 ```
@@ -77,13 +82,14 @@ src/features/wa-cs/       all domain logic for this demo
   state-machine.ts        allowed status changes and the lock
   tools.ts                the 5 tools
   guard.ts                prompt, injection check, reply check
+  visit.ts                address and phone number for a business that visits
   rules.ts                keyless and fallback agent
   agent.ts                one customer turn, start to finish
   whatsapp.ts             pairing, incoming messages, outbox for the WhatsApp channel
   ui/                     split-screen interface, ID/EN texts
 src/app/api/wa/           session, messages, send, bookings, reset, admin/*, link, webhook
 seed/wa-cs/               fictional services and articles, one folder per added business
-tests/                    530 tests against a real Postgres
+tests/                    644 tests against a real Postgres
 ```
 
 ## OWASP Top 10 for LLM Applications (2026)
@@ -96,14 +102,14 @@ tests/                    530 tests against a real Postgres
 | LLM04 Supply Chain | Lockfile committed; `npm audit --omit=dev` reported 0 vulnerabilities on 2026-12-22 | `package-lock.json` |
 | LLM05 Data and Model Poisoning | Services and articles come only from this repo's seed files | `seed/wa-cs/` |
 | LLM06 Unbounded Consumption | 12 messages per minute per IP, 400 characters, 3 tool rounds, 8 tool calls per turn, output cap, timeouts | `rate-limit.ts`, `llm.ts`, `schema.ts` |
-| LLM07 Misinformation | A reply containing an unknown price, an unknown booking code or a booking that does not exist is replaced with database facts; messages that match the medical or urgent-job word lists get a fixed reply and go to an admin | `guard.ts`, `agent.ts` |
+| LLM07 Misinformation | A reply is replaced with database facts when it holds an unlisted price, a price of another service named by its full name, an unknown booking code, or a booking claim that no booking matches; messages that match the medical or urgent-job word lists get a fixed reply before any model is called and go to an admin | `guard.ts`, `agent.ts` |
 | LLM08 Hidden Context Exposure | Rules are enforced in SQL and code; the prompt holds no secret; replies that mention tool names or tags are replaced | `state-machine.ts`, `guard.ts` |
 | LLM09 Vector and Embedding Weaknesses | Not applicable, no vector search | |
 | LLM10 Improper Output Handling | Tool arguments validated with zod; chat shown as React text, never HTML | `schema.ts`, `ui/` |
 
 ## Setup
 
-Requires Node 20.9+ and a Postgres database.
+Requires Node 22+ and a Postgres database.
 
 ```bash
 npm install
@@ -155,7 +161,8 @@ Not covered: images and voice notes (answered with "text only"), message templat
 ## Honest trade-offs
 
 - **Live model checked by hand, not benchmarked.** On 2026-12-22, 10 messages went through the agent on the live site: prices, booking, a full slot, haggling, a medical complaint and English questions. Gemini answered 9 of them correctly in about 3 to 15 seconds; the other hit a Gemini 503 and was answered by the rule-based agent. The retry was added after that. A client build needs a proper question set.
-- **The Sydney example has not been checked with the live model yet.** Its tests use scripted model replies and the rule-based agent.
+- **The Sydney example was checked by hand too.** On 2026-12-26, 20 messages went through the live site, most of them to the plumber: replies took 2 to 10 seconds, and 5 of them came from the second Gemini model because the free quota of the first was used up. That check found bookings without an address, a dodged "are you a bot?" and gaps in the reply check, all fixed since. The fixes are covered by tests with scripted model replies.
+- **The reply check reads wording, not meaning.** It catches the forms in `guard.ts`. A wrong price for a service that the reply only hints at ("that drain is $165") still passes.
 - **WhatsApp is not every Australian's first choice.** In 2025, 43% of adults in metropolitan areas and 25% in regional areas used it for messages, while 96% of adults used SMS ([ACMA](https://www.acma.gov.au/sites/default/files/2026-02/How%20we%20communicate%20-%20Executive%20summary%20and%20key%20findings.pdf)). The agent does not depend on the channel; an SMS or website chat transport would replace `whatsapp.ts`.
 - **No admin login.** Each visitor plays both customer and admin in their own sandbox. A client build must have staff accounts and roles.
 - **Polling, not websockets.** Updates arrive within about 2 seconds while the page is active and slow down when idle, which keeps serverless and database use low.
