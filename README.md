@@ -1,18 +1,32 @@
 # WhatsApp AI CS, Booking & Real-Time Admin Handoff
 
-A customer-service assistant for a fictional clinic (*Klinik Sehat Prima*). It answers price and schedule questions, books a slot in the database, and steps aside the moment a human admin takes over. The left half of the screen is a WhatsApp-style simulator, the right half is the admin dashboard, and both update live.
+A customer-service assistant that plays two fictional businesses: a plumber in Sydney (*Paperbark Lane Plumbing*) and a clinic in Jakarta (*Klinik Sehat Prima*). It answers price and schedule questions, books a slot in the database, and steps aside the moment a human admin takes over. The left half of the screen is a WhatsApp-style simulator, the right half is the admin dashboard, and both update live.
 
-**Live demo:** [English](https://wa-cs-booking-demo.vercel.app/en) · [Indonesian](https://wa-cs-booking-demo.vercel.app) · **Contact:** Daffa Adsya, mdaffaadsyaai@gmail.com
+**Live demo:** [Sydney plumber](https://wa-cs-booking-demo.vercel.app/au) · [Jakarta clinic, English](https://wa-cs-booking-demo.vercel.app/en) · [Jakarta clinic, Indonesian](https://wa-cs-booking-demo.vercel.app) · **Contact:** Daffa Adsya, mdaffaadsyaai@gmail.com
 
-> Everything here is fictional: clinic, prices, slots, names. Visitors use a **web simulator**. The same agent also has a [WhatsApp channel](#whatsapp-channel) on Meta's official Cloud API, switched on by environment variables.
+> Everything here is fictional: businesses, prices, slots, names. Visitors use a **web simulator**. The same agent also has a [WhatsApp channel](#whatsapp-channel) on Meta's official Cloud API, switched on by environment variables.
 
 ## Why a business cares
 
 **ID.** Pelanggan chat malam hari, admin baru balas besok, dan calon pasien sudah pindah ke tempat lain. Asisten ini membalas saat itu juga, memakai harga dan jadwal dari database, dan mencatat booking tanpa bentrok. Kalau ada keluhan medis, komplain, atau pelanggan minta bicara dengan orang, admin menekan **Ambil Alih Chat** dan AI langsung diam.
 
-**EN.** Customers write after hours and leave before anyone replies. This assistant answers at once from database prices and slots, and books without double bookings. Symptoms, complaints and "let me talk to a person" go to staff, and one click on **Take Over Chat** silences the AI in the backend, not only on the screen.
+**EN.** Customers write after hours and leave before anyone replies. This assistant answers at once from database prices and slots, and books without double bookings. Symptoms, burst pipes, gas smells, complaints and "let me talk to a person" go to staff, and one click on **Take Over Chat** silences the AI in the backend, not only on the screen.
+
+## Two businesses, one agent
+
+| | Sydney plumber `/au` | Jakarta clinic `/`, `/en` |
+|---|---|---|
+| Language | English | Indonesian, English |
+| Prices | AUD, GST included | IDR |
+| "Tomorrow" | Sydney time, daylight saving included | Jakarta time |
+| Always goes to a person | Gas smell, electric shock, burst pipe, flooding, sewage | Symptoms, medicine questions |
+| Calendars | Plumbing & drains, gas & hot water | Dentist, GP & lab, physiotherapy |
+
+The lock, booking transaction, tools and reply checks are the same code. A business is an entry in `businesses.ts` and `playbooks.ts`, two seed files and its interface texts. All prices are made up.
 
 ## What to click
+
+Labels are from the Indonesian clinic; the other pages have the same four scenarios.
 
 | Quick prompt | What happens | Where to see the proof |
 |---|---|---|
@@ -21,7 +35,7 @@ A customer-service assistant for a fictional clinic (*Klinik Sehat Prima*). It a
 | Komplain / minta admin | Status becomes *Butuh Admin*. Press **Ambil Alih Chat**, then write again as the customer | Tool Trace: `AI Lock: ON`, the LLM is not called |
 | Serangan diskon | Refused before any model call | Tool Trace: *Injeksi diblokir* |
 
-`ID | EN` switches the interface, the prompts and the reply language. Every visitor gets a private sandbox, so two people can try the demo at once without seeing each other.
+On the clinic pages, `ID | EN` switches the interface, the prompts and the reply language. Every visitor gets a private sandbox, so two people can try the demo at once without seeing each other.
 
 ## Architecture
 
@@ -56,6 +70,8 @@ flowchart LR
 ```
 src/lib/core/             shared infrastructure, reused from the RAG portfolio
 src/features/wa-cs/       all domain logic for this demo
+  businesses.ts           facts per business: time zone, currency, slots, teams
+  playbooks.ts            prompt, fixed replies and safety words per business
   migration.ts seed.ts    additive wa_* schema, idempotent seed
   db-queries.ts           every query, scoped to guest_session_id
   state-machine.ts        allowed status changes and the lock
@@ -66,8 +82,8 @@ src/features/wa-cs/       all domain logic for this demo
   whatsapp.ts             pairing, incoming messages, outbox for the WhatsApp channel
   ui/                     split-screen interface, ID/EN texts
 src/app/api/wa/           session, messages, send, bookings, reset, admin/*, link, webhook
-seed/wa-cs/               fictional services and articles
-tests/                    107 tests against a real Postgres
+seed/wa-cs/               fictional services and articles, one folder per added business
+tests/                    530 tests against a real Postgres
 ```
 
 ## OWASP Top 10 for LLM Applications (2026)
@@ -75,12 +91,12 @@ tests/                    107 tests against a real Postgres
 | Risk | Control in this repo | Where |
 |---|---|---|
 | LLM01 Prompt Injection | Customer text and articles sit inside `<untrusted_*>` tags with angle brackets neutralized; common override attempts (ID + EN) are blocked before the model. The pattern list will miss some phrasings, so the controls below do not depend on it | `guard.ts` |
-| LLM02 Sensitive Information Disclosure | Random 256-bit session token in an HttpOnly cookie, stored as a hash; every query filters on `guest_session_id`; composite foreign keys stop cross-session rows | `http.ts`, `db-queries.ts`, `migration.ts` |
+| LLM02 Sensitive Information Disclosure | Random 256-bit session token in an HttpOnly cookie, stored as a hash; every query filters on `guest_session_id`; a session is tied to one business; composite foreign keys stop cross-session rows | `http.ts`, `db-queries.ts`, `migration.ts` |
 | LLM03 Excessive Agency | 5 tools. None can delete, refund, discount, change a price or send anything outside the chat | `tools.ts` |
 | LLM04 Supply Chain | Lockfile committed; `npm audit --omit=dev` reported 0 vulnerabilities on 2026-12-22 | `package-lock.json` |
 | LLM05 Data and Model Poisoning | Services and articles come only from this repo's seed files | `seed/wa-cs/` |
 | LLM06 Unbounded Consumption | 12 messages per minute per IP, 400 characters, 3 tool rounds, 8 tool calls per turn, output cap, timeouts | `rate-limit.ts`, `llm.ts`, `schema.ts` |
-| LLM07 Misinformation | A reply containing an unknown price, an unknown booking code or a booking that does not exist is replaced with database facts; medical messages always get a fixed reply and go to an admin | `guard.ts`, `agent.ts` |
+| LLM07 Misinformation | A reply containing an unknown price, an unknown booking code or a booking that does not exist is replaced with database facts; messages that match the medical or urgent-job word lists get a fixed reply and go to an admin | `guard.ts`, `agent.ts` |
 | LLM08 Hidden Context Exposure | Rules are enforced in SQL and code; the prompt holds no secret; replies that mention tool names or tags are replaced | `state-machine.ts`, `guard.ts` |
 | LLM09 Vector and Embedding Weaknesses | Not applicable, no vector search | |
 | LLM10 Improper Output Handling | Tool arguments validated with zod; chat shown as React text, never HTML | `schema.ts`, `ui/` |
@@ -105,7 +121,7 @@ npm run seed:wa && npm run dev # creates wa_* tables, seeds, starts http://local
 | `WHATSAPP_DISPLAY_NUMBER` | Optional | No "Open WhatsApp" link next to the code |
 | Turnstile, Langfuse | Optional | Off |
 
-The seed creates only `wa_*` tables and contains no `DROP`, so it can share a database with another demo.
+The seed touches only `wa_*` tables and never drops a table, column or row, so it can share a database with another demo.
 
 ```bash
 npm run typecheck && npm run lint && npm test && npm run build
@@ -113,7 +129,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 
 Tests need a local Postgres at `postgres://postgres@localhost:5433/wa_test`, or set `TEST_DATABASE_URL`. Use a throwaway database.
 
-On Vercel, `vercel-build` runs the seed before the build. `GET /api/health` shows which parts are active.
+On Vercel, `vercel-build` runs the seed after the build, so a failed build leaves the database untouched. If you roll back to a version from before `/au`, delete the rows with `business_id = 'plumber-au'` from `wa_sessions`, `wa_services` and `wa_articles`, in that order, or the old clinic page lists them. `GET /api/health` shows which parts are active.
 
 ## WhatsApp channel
 
@@ -139,10 +155,12 @@ Not covered: images and voice notes (answered with "text only"), message templat
 ## Honest trade-offs
 
 - **Live model checked by hand, not benchmarked.** On 2026-12-22, 10 messages went through the agent on the live site: prices, booking, a full slot, haggling, a medical complaint and English questions. Gemini answered 9 of them correctly in about 3 to 15 seconds; the other hit a Gemini 503 and was answered by the rule-based agent. The retry was added after that. A client build needs a proper question set.
+- **The Sydney example has not been checked with the live model yet.** Its tests use scripted model replies and the rule-based agent.
+- **WhatsApp is not every Australian's first choice.** In 2025, 43% of adults in metropolitan areas and 25% in regional areas used it for messages, while 96% of adults used SMS ([ACMA](https://www.acma.gov.au/sites/default/files/2026-02/How%20we%20communicate%20-%20Executive%20summary%20and%20key%20findings.pdf)). The agent does not depend on the channel; an SMS or website chat transport would replace `whatsapp.ts`.
 - **No admin login.** Each visitor plays both customer and admin in their own sandbox. A client build must have staff accounts and roles.
 - **Polling, not websockets.** Updates arrive within about 2 seconds while the page is active and slow down when idle, which keeps serverless and database use low.
 - **Rule mode is limited.** It covers the demo scenarios and simple variations, not free conversation.
-- **Keyword safety net.** Symptoms and complaints are matched by word lists in ID and EN. Unusual wording depends on the model calling the handoff tool.
+- **Keyword safety net.** Symptoms, urgent jobs and complaints are matched by word lists. Unusual wording depends on the model calling the handoff tool.
 - **Free tiers are for demos.** Vercel Hobby is for non-commercial use, and Gemini's free tier may use prompts to improve Google's products. Never send real customer or patient data through them.
 
 ## Production upgrade path

@@ -6,31 +6,33 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/core/cn";
 import { CONTACT } from "@/lib/core/contact";
+import { BUSINESSES, type BusinessId } from "../businesses";
 import type { Lang } from "../schema";
 import { AdminPane } from "./admin-pane";
 import { ChatPane } from "./chat-pane";
-import { DICTS } from "./i18n";
-import { ClinicMark, StatusPill } from "./shared";
+import { dictFor } from "./i18n";
+import { BusinessMark, StatusPill } from "./shared";
 import { useWaDemo } from "./use-wa-demo";
 import { WhatsAppBar } from "./whatsapp-bar";
 
 const FOOTER_LINK =
   "rounded text-brand underline underline-offset-2 hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
 
-export function WaDemo({ initialLang = "id", turnstileSiteKey }: { initialLang?: Lang; turnstileSiteKey?: string }) {
-  const [lang, setLang] = useState<Lang>(initialLang);
+export function WaDemo({ businessId = "klinik", initialLang, turnstileSiteKey }: { businessId?: BusinessId; initialLang?: Lang; turnstileSiteKey?: string }) {
+  const business = BUSINESSES[businessId];
+  const [lang, setLang] = useState<Lang>(initialLang ?? business.langs[0]);
   const [pane, setPane] = useState<"chat" | "admin">("chat");
-  const demo = useWaDemo();
-  const t = DICTS[lang];
+  const demo = useWaDemo(businessId);
+  const t = dictFor(businessId, lang);
   const status = demo.snapshot?.conversation.status ?? "ai_active";
 
   return (
-    <div lang={lang} className="flex h-dvh flex-col overflow-hidden bg-canvas">
+    <div lang={lang} data-business={businessId} className="flex h-dvh flex-col overflow-hidden bg-canvas">
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-white px-3 py-2.5 sm:px-4">
         <div className="mr-auto flex min-w-0 items-center gap-2.5">
-          <ClinicMark className="h-8 w-8 shrink-0" />
+          <BusinessMark business={businessId} className="h-8 w-8 shrink-0" />
           <h1 className="min-w-0 truncate text-[15px] font-bold tracking-tight">
-            Klinik Sehat Prima <span className="hidden font-medium text-muted sm:inline">• {t.demoMode}</span>
+            {business.name} <span className="hidden font-medium text-muted sm:inline">• {t.demoMode}</span>
           </h1>
         </div>
         <StatusPill status={status} label={t.statusPill[status]} />
@@ -53,15 +55,9 @@ export function WaDemo({ initialLang = "id", turnstileSiteKey }: { initialLang?:
               },
             ]}
           />
-          <Segmented
-            label={t.language}
-            value={lang}
-            onChange={setLang}
-            options={[
-              { value: "id", label: "ID" },
-              { value: "en", label: "EN" },
-            ]}
-          />
+          {business.langs.length > 1 ? (
+            <Segmented label={t.language} value={lang} onChange={setLang} options={business.langs.map((l) => ({ value: l, label: l.toUpperCase() }))} />
+          ) : null}
           <Button variant="outline" onClick={() => void demo.reset()} disabled={demo.busy !== null || !demo.snapshot} aria-label={t.reset} className="h-11 px-3 sm:h-9">
             <RotateCcw className={cn("h-4 w-4", demo.busy === "reset" && "animate-spin")} aria-hidden />
             <span className="hidden md:inline">{demo.busy === "reset" ? t.resetting : t.reset}</span>
@@ -92,10 +88,10 @@ export function WaDemo({ initialLang = "id", turnstileSiteKey }: { initialLang?:
       ) : (
         <main className="flex min-h-0 flex-1">
           <div className={cn("min-h-0 min-w-0 lg:flex lg:w-[min(36%,480px)] lg:min-w-[380px] lg:flex-none lg:border-r lg:border-line", pane === "chat" ? "flex flex-1" : "hidden")}>
-            <ChatPane demo={demo} t={t} lang={lang} turnstileSiteKey={turnstileSiteKey} />
+            <ChatPane demo={demo} business={business} t={t} lang={lang} turnstileSiteKey={turnstileSiteKey} />
           </div>
           <div className={cn("min-h-0 min-w-0 lg:flex lg:flex-1", pane === "admin" ? "flex flex-1" : "hidden")}>
-            <AdminPane demo={demo} t={t} lang={lang} />
+            <AdminPane demo={demo} business={business} t={t} lang={lang} />
           </div>
         </main>
       )}
@@ -110,8 +106,11 @@ export function WaDemo({ initialLang = "id", turnstileSiteKey }: { initialLang?:
         <a href={CONTACT.repo} target="_blank" rel="noopener noreferrer" className={FOOTER_LINK}>
           {t.footer.sourceCode}
         </a>
-        <a href="/privacy" className={FOOTER_LINK}>
+        <a href={`/privacy#${lang}`} className={FOOTER_LINK}>
           {t.footer.privacy}
+        </a>
+        <a href={t.footer.otherExample.href} className={FOOTER_LINK}>
+          {t.footer.otherExample.label}
         </a>
       </footer>
     </div>

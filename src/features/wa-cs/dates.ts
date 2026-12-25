@@ -1,10 +1,9 @@
+import type { Business } from "./businesses";
 import type { Lang, Period } from "./schema";
 
-/** All dates are clinic-local (WIB) calendar days as YYYY-MM-DD strings. */
-const wib = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" });
-
-export function jakartaToday(now: Date = new Date()): string {
-  return wib.format(now);
+/** All dates are calendar days in the business's own time zone, as YYYY-MM-DD strings. */
+export function localToday(timeZone: string, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 export function addDays(iso: string, days: number): string {
@@ -26,11 +25,16 @@ export function formatDate(iso: string, lang: Lang, style: "long" | "short" = "l
   }).format(new Date(`${iso}T00:00:00Z`));
 }
 
-export function formatTime(time: string, lang: Lang): string {
-  return lang === "id" ? time.replace(":", ".") : time;
+export function formatTime(time: string, lang: Lang, clock: Business["clock"]): string {
+  if (lang === "id") return time.replace(":", ".");
+  if (clock === 24) return time;
+  const h = Number(time.slice(0, 2));
+  return `${h % 12 || 12}${time.slice(2)} ${h < 12 ? "am" : "pm"}`;
 }
 
-export function formatIdr(amount: number, lang: Lang): string {
+/** Whole units: neither price list uses cents. */
+export function formatMoney(amount: number, lang: Lang, currency: Business["currency"]): string {
+  if (currency === "AUD") return `$${amount.toLocaleString("en-AU")}`;
   return lang === "id" ? `Rp${amount.toLocaleString("id-ID")}` : `IDR ${amount.toLocaleString("en-US")}`;
 }
 

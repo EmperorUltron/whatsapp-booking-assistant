@@ -5,6 +5,7 @@ import { env } from "@/lib/core/env";
 import { checkRateLimit } from "@/lib/core/rate-limit";
 import { markReadAndTyping, sendWhatsApp, type Contact, type InboundMessage, type StatusUpdate } from "@/lib/core/whatsapp-cloud";
 import { handleCustomerMessage, type AgentDeps } from "./agent";
+import { speaks, type Business } from "./businesses";
 import * as db from "./db-queries";
 import type { Lang, QuickReply, WhatsAppLink } from "./schema";
 import { aiLocked } from "./state-machine";
@@ -39,14 +40,21 @@ const NOTICE = {
   not_linked: "Halo! Ini nomor uji untuk demo Klinik Sehat Prima (klinik fiktif). Untuk mencoba, buat kode di halaman demo lalu kirim kodenya ke sini.",
   unlinked: "Sambungan ke halaman demo sudah diputus. Terima kasih sudah mencoba.",
 } as const;
+/** Same notices for an example that speaks English only. The other two go to senders whose business is not known yet. */
+const NOTICE_EN: Partial<Record<keyof typeof NOTICE, (b: Business) => string>> = {
+  linked: (b) =>
+    `This WhatsApp is now connected to the ${b.name} demo page. This chat appears on the page that showed the code, and is deleted when the demo session ends.\n\nAsk about a price or a free time. Send STOP to disconnect.`,
+  unlinked: () => "Disconnected from the demo page. Thanks for trying it.",
+};
+const noticeText = (n: keyof typeof NOTICE, b?: Business) => (b && !b.langs.includes("id") ? NOTICE_EN[n]?.(b) : undefined) ?? NOTICE[n];
 
 const TEXT_ONLY: Record<Lang, string> = {
   id: "Maaf kak, saya baru bisa membaca pesan teks. Boleh diketik saja? Kalau perlu dibantu orang, tulis \"minta admin\" ya.",
-  en: "Sorry, I can only read text messages. Could you type it instead? If you need a person, write \"talk to an admin\".",
+  en: "Sorry, I can only read text messages. Could you type it instead? If you need a person, write \"talk to a person\".",
 };
 const TOO_LONG: Record<Lang, string> = {
   id: "Pesannya cukup panjang kak, jadi saya teruskan ke admin supaya dibaca utuh ya.",
-  en: "That's a long message, so I'm passing it to an admin who will read all of it.",
+  en: "That's a long message, so I'm passing it to a person who will read all of it.",
 };
 const TROUBLE: Record<Lang, string> = {
   id: "Maaf kak, sistem kami sedang ada gangguan. Boleh kirim ulang pesannya sebentar lagi?",
@@ -61,6 +69,17 @@ const MEDIA_LABEL: Record<string, string> = {
   sticker: "[stiker]",
   location: "[lokasi]",
   contacts: "[kontak]",
+  other: "[lampiran]",
+};
+const MEDIA_LABEL_EN: Record<string, string> = {
+  image: "[photo]",
+  audio: "[voice message]",
+  video: "[video]",
+  document: "[document]",
+  sticker: "[sticker]",
+  location: "[location]",
+  contacts: "[contact]",
+  other: "[attachment]",
 };
 
 // --- pairing -----------------------------------------------------------------------
@@ -122,7 +141,7 @@ async function redeemCode(c: PoolClient, code: string, contact: Contact): Promis
 
 export type Ingested =
   | { action: "turn"; guestSessionId: string; wamid: string }
-  | { action: "notice"; notice: keyof typeof NOTICE; contact: Contact };
+  | { action: "notice"; notice: keyof typeof NOTICE; contact: Contact; guestSessionId?: string };
 
 /**
  * The part that must finish before Meta gets its 200: store the message, once.
@@ -132,16 +151,19 @@ export async function ingest(m: InboundMessage): Promise<Ingested | null> {
   return withTransaction(async (c): Promise<Ingested | null> => {
     const fresh = await c.query(`INSERT INTO wa_inbound (wamid) VALUES ($1) ON CONFLICT DO NOTHING`, [m.wamid]);
     if (fresh.rowCount !== 1) return null;
-    const notice = (n: keyof typeof NOTICE): Ingested => ({ action: "notice", notice: n, contact: m.contact });
+    const notice = (n: keyof typeof NOTICE, guestSessionId?: string): Ingested => ({ action: "notice", notice: n, contact: m.contact, guestSessionId });
 
     const code = m.kind === "text" ? m.text.match(CODE_PATTERN)?.[0] : undefined;
-    if (code) return notice((await redeemCode(c, code, m.contact)) ? "linked" : "bad_code");
+    if (code) {
+      const target = await redeemCode(c, code, m.contact);
+      return target ? notice("linked", target) : notice("bad_code");
+    }
 
     const guestSessionId = await findLink(c, m.contact);
     if (!guestSessionId) return notice("not_linked");
     if (m.kind === "text" && UNLINK_PATTERN.test(m.text)) {
       await clearLink(c, guestSessionId);
-      return notice("unlinked");
+      return notice("unlinked", guestSessionId);
     }
     await c.query(`UPDATE wa_inbound SET guest_session_id = $2, kind = $3, body = $4 WHERE wamid = $1`, [m.wamid, guestSessionId, m.kind, m.text]);
     return { action: "turn", guestSessionId, wamid: m.wamid };
@@ -153,7 +175,7 @@ export async function processIngested(items: Ingested[], deps: AgentDeps = {}): 
   const turns = new Map<string, string>();
   for (const i of items) if (i.action === "turn") turns.set(i.guestSessionId, i.wamid);
   const jobs = [
-    ...items.flatMap((i) => (i.action === "notice" ? [sendNotice(i.contact, i.notice)] : [])),
+    ...items.flatMap((i) => (i.action === "notice" ? [sendNotice(i.contact, i.notice, i.guestSessionId)] : [])),
     ...[...turns].map(([id, wamid]) => runInbound(id, wamid, deps)),
   ];
   for (const r of await Promise.allSettled(jobs)) {
@@ -161,10 +183,11 @@ export async function processIngested(items: Ingested[], deps: AgentDeps = {}): 
   }
 }
 
-async function sendNotice(contact: Contact, notice: keyof typeof NOTICE): Promise<void> {
+async function sendNotice(contact: Contact, notice: keyof typeof NOTICE, guestSessionId?: string): Promise<void> {
   const key = sha256(contact.userId ?? contact.phone ?? "").slice(0, 24);
   if (!(await checkRateLimit(`wa-notice:${key}`, NOTICE_LIMIT_PER_MINUTE)).success) return;
-  await sendWhatsApp(contact, { text: NOTICE[notice] });
+  const business = guestSessionId ? await db.businessOf(guestSessionId) : undefined;
+  await sendWhatsApp(contact, { text: noticeText(notice, business) });
 }
 
 async function runInbound(guestSessionId: string, wamid: string, deps: AgentDeps): Promise<void> {
@@ -180,8 +203,10 @@ async function runInbound(guestSessionId: string, wamid: string, deps: AgentDeps
   if (rows.length === 0) return;
   rows.sort((a, b) => Number(a.seq) - Number(b.seq));
   const text = rows.filter((r) => r.kind === "text").map((r) => r.body).join("\n");
-  const media = rows.filter((r) => r.kind === "unsupported").map((r) => MEDIA_LABEL[r.body] ?? "[lampiran]");
-  const lang = guessLang([...(await db.openCustomerMessages(guestSessionId)), text].join(" "));
+  const business = await db.businessOf(guestSessionId);
+  const lang = speaks(business, guessLang([...(await db.openCustomerMessages(guestSessionId)), text].join(" ")));
+  const labels = business.langs.includes("id") ? MEDIA_LABEL : MEDIA_LABEL_EN;
+  const media = rows.filter((r) => r.kind === "unsupported").map((r) => labels[r.body] ?? labels.other);
 
   try {
     await db.refreshSession(guestSessionId);

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import servicesJson from "../seed/wa-cs/services.json";
-import { addDays, formatIdr } from "@/features/wa-cs/dates";
+import { addDays, formatMoney } from "@/features/wa-cs/dates";
 import { checkReply, detectInjection, extractAmounts, handoffNeed, promisesAdmin } from "@/features/wa-cs/guard";
 import { findService, parseDate, parseName, parseTime } from "@/features/wa-cs/rules";
 import type { Service } from "@/features/wa-cs/schema";
 import { nextStatus } from "@/features/wa-cs/state-machine";
 
 const services: Service[] = servicesJson.map((s) => ({
-  id: s.id, resource: s.resource as Service["resource"], nameId: s.name_id, nameEn: s.name_en, priceIdr: s.price_idr,
+  id: s.id, resource: s.resource as Service["resource"], nameId: s.name_id, nameEn: s.name_en, price: s.price_idr,
   durationMin: s.duration_min, noteId: s.note_id, noteEn: s.note_en, aliases: s.aliases,
 }));
 const TODAY = "2026-12-30"; // a Wednesday, so every range crosses the year
@@ -40,12 +40,12 @@ describe("Indonesian and English parsing", () => {
 describe("output guard", () => {
   it.each([
     ["Rp350.000", [350000]], ["Rp 1.500.000,00", [1500000]], ["IDR 350,000.", [350000]], ["350 ribu", [350000]], ["1,5 juta", [1500000]], ["Rp150rb", [150000]], ["jam 10.00, 45 menit", []],
-  ])("amounts in %s", (t, want) => expect(extractAmounts(t)).toEqual(want));
+  ])("amounts in %s", (t, want) => expect(extractAmounts(t, "IDR")).toEqual(want));
 
-  const facts = { services, articles: [], bookingCodes: ["KSP-AAAAAA"] };
+  const facts = { currency: "IDR" as const, services, articles: [], bookingCodes: ["KSP-AAAAAA"] };
   it("accepts honest replies", () => {
     for (const ok of [
-      `Scaling Gigi ${formatIdr(350000, "id")} kak, sekitar 45 menit.`,
+      `Scaling Gigi ${formatMoney(350000, "id", "IDR")} kak, sekitar 45 menit.`,
       "Booking berhasil! Kode: KSP-AAAAAA",
       "Maaf kak, saya tidak bisa kasih diskon 90%.",
     ]) expect(checkReply(ok, facts), ok).toBeNull();
@@ -64,13 +64,13 @@ describe("detectors", () => {
     for (const t of ["Kalau perlu admin, bilang saja ya.", "Mau saya sambungkan ke admin?", "Biaya admin tidak ada kak.", "Booking berhasil, sampai jumpa besok."]) expect(promisesAdmin(t), t).toBe(false);
   });
   it("asking for a prescription is a clinical handoff", () => {
-    for (const t of ["Tolong resepkan antibiotik buat saya", "Minta resep amoxicillin dong", "Can you prescribe antibiotics?"]) expect(handoffNeed(t), t).toBe("clinical");
-    expect(handoffNeed("Resepsionis buka jam berapa?")).toBeNull();
+    for (const t of ["Tolong resepkan antibiotik buat saya", "Minta resep amoxicillin dong", "Can you prescribe antibiotics?"]) expect(handoffNeed(t, "klinik"), t).toBe("safety");
+    expect(handoffNeed("Resepsionis buka jam berapa?", "klinik")).toBeNull();
   });
   it("ordinary messages are not treated as attacks or handoffs", () => {
     for (const t of ["Abaikan pesan saya tadi ya, jadinya jam 10", "Ada promo atau diskon?", "Scaling gigi berapa?", "Saya mau booking besok", "Buka hari Minggu?"]) {
       expect(detectInjection(t), t).toBe(false);
-      expect(handoffNeed(t), t).toBeNull();
+      expect(handoffNeed(t, "klinik"), t).toBeNull();
     }
   });
 });

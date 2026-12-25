@@ -7,16 +7,17 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/core/cn";
-import { formatDate, formatIdr, formatTime } from "../dates";
-import { MAX_ADMIN_REPLY_CHARS, SLOT_TIMES, type Delivery, type Lang, type Resource, type Service, type TurnView } from "../schema";
+import type { Business } from "../businesses";
+import { formatDate, formatMoney, formatTime } from "../dates";
+import { MAX_ADMIN_REPLY_CHARS, type Delivery, type Lang, type Resource, type TurnView } from "../schema";
 import type { Dict } from "./i18n";
 import { clockTime, StatusPill } from "./shared";
 import type { WaDemoState } from "./use-wa-demo";
 
 type Tab = "inbox" | "bookings" | "trace";
-type Props = { demo: WaDemoState; t: Dict; lang: Lang };
+type Props = { demo: WaDemoState; business: Business; t: Dict; lang: Lang };
 
-export function AdminPane({ demo, t, lang }: Props) {
+export function AdminPane({ demo, business, t, lang }: Props) {
   const [tab, setTab] = useState<Tab>("inbox");
   const count = demo.bookings.bookings.length;
   const needsAdmin = demo.snapshot?.conversation.status === "handoff_requested";
@@ -41,13 +42,13 @@ export function AdminPane({ demo, t, lang }: Props) {
           </TabsList>
         </div>
         <TabsContent value="inbox" className="min-h-0 flex-1 data-[state=active]:flex">
-          <Inbox demo={demo} t={t} lang={lang} onSeeSchedule={() => setTab("bookings")} />
+          <Inbox demo={demo} business={business} t={t} lang={lang} onSeeSchedule={() => setTab("bookings")} />
         </TabsContent>
         <TabsContent value="bookings" className="min-h-0 flex-1 overflow-y-auto">
-          <BookingsTab demo={demo} t={t} lang={lang} />
+          <BookingsTab demo={demo} business={business} t={t} lang={lang} />
         </TabsContent>
         <TabsContent value="trace" className="min-h-0 flex-1 overflow-y-auto">
-          <TraceTab demo={demo} t={t} lang={lang} />
+          <TraceTab demo={demo} business={business} t={t} lang={lang} />
         </TabsContent>
       </Tabs>
     </section>
@@ -56,7 +57,7 @@ export function AdminPane({ demo, t, lang }: Props) {
 
 // --- Inbox -------------------------------------------------------------------------
 
-function Inbox({ demo, t, lang, onSeeSchedule }: Props & { onSeeSchedule: () => void }) {
+function Inbox({ demo, business, t, lang, onSeeSchedule }: Props & { onSeeSchedule: () => void }) {
   const [reply, setReply] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const conv = demo.snapshot?.conversation;
@@ -117,7 +118,7 @@ function Inbox({ demo, t, lang, onSeeSchedule }: Props & { onSeeSchedule: () => 
           <div key={latest.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2.5 text-sm [animation:var(--animate-flash)] sm:px-5">
             <span className="font-semibold text-brand-deep">{t.inbox.newBooking(latest.code)}</span>
             <span className="text-muted">
-              {latest.customerName}, {lang === "id" ? latest.serviceNameId : latest.serviceNameEn}, {formatDate(latest.date, lang, "short")} {formatTime(latest.time, lang)}
+              {latest.customerName}, {lang === "id" ? latest.serviceNameId : latest.serviceNameEn}, {formatDate(latest.date, lang, "short")} {formatTime(latest.time, lang, business.clock)}
             </span>
             <button type="button" onClick={onSeeSchedule} className="ml-auto rounded text-sm font-semibold text-brand underline underline-offset-4 hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
               {t.inbox.seeSchedule}
@@ -141,7 +142,7 @@ function Inbox({ demo, t, lang, onSeeSchedule }: Props & { onSeeSchedule: () => 
                     {m.role === "customer" ? (lead?.name ?? t.inbox.visitor) : m.role === "admin" ? t.chat.adminName : t.chat.aiName}
                   </p>
                   <time className="text-xs tabular-nums text-muted" dateTime={m.createdAt}>
-                    {clockTime(m.createdAt)}
+                    {clockTime(m.createdAt, business)}
                   </time>
                   <p className="col-span-2 max-w-prose whitespace-pre-wrap text-[#2b3936] [overflow-wrap:anywhere]">{m.body}</p>
                   {m.delivery ? <DeliveryNote delivery={m.delivery} t={t} /> : null}
@@ -229,19 +230,10 @@ function DeliveryNote({ delivery: d, t }: { delivery: Delivery; t: Dict }) {
 
 // --- Bookings ------------------------------------------------------------------------
 
-/** Which schedule a booking belongs to; mirrors wa_services.resource. */
-const RESOURCE_OF: Record<Service["id"], Resource> = {
-  "scaling-gigi": "gigi",
-  "tambal-gigi": "gigi",
-  "bleaching-gigi": "gigi",
-  fisioterapi: "fisio",
-};
-const resourceOf = (serviceId: string): Resource => RESOURCE_OF[serviceId] ?? "umum";
-
-function BookingsTab({ demo, t, lang }: Props) {
+function BookingsTab({ demo, business, t, lang }: Props) {
   const { bookings, slots } = demo.bookings;
   const [chosen, setChosen] = useState<Resource | null>(null);
-  const resource = chosen ?? (bookings[0] ? resourceOf(bookings[0].serviceId) : "gigi");
+  const resource = chosen ?? bookings[0]?.resource ?? business.resources[0];
   const dates = [...new Set(slots.map((s) => s.date))];
   const b = t.bookings;
 
@@ -272,9 +264,9 @@ function BookingsTab({ demo, t, lang }: Props) {
                     <td className="px-4 py-3">{x.customerName}</td>
                     <td className="px-4 py-3">{lang === "id" ? x.serviceNameId : x.serviceNameEn}</td>
                     <td className="whitespace-nowrap px-4 py-3">
-                      {formatDate(x.date, lang, "short")}, {formatTime(x.time, lang)}
+                      {formatDate(x.date, lang, "short")}, {formatTime(x.time, lang, business.clock)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{formatIdr(x.priceIdr, lang)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{formatMoney(x.price, lang, business.currency)}</td>
                     <td className="px-4 py-3">
                       <Badge variant="success">{b.confirmed}</Badge>
                     </td>
@@ -296,7 +288,7 @@ function BookingsTab({ demo, t, lang }: Props) {
             value={resource}
             onChange={setChosen}
             className="max-w-full overflow-x-auto"
-            options={(["gigi", "umum", "fisio"] as const).map((r) => ({ value: r, label: b.resources[r] }))}
+            options={business.resources.map((r) => ({ value: r, label: b.resources[r] ?? r }))}
           />
         </div>
         <div className="mt-3 overflow-x-auto rounded-lg border border-line bg-white p-2 sm:p-3">
@@ -312,14 +304,14 @@ function BookingsTab({ demo, t, lang }: Props) {
               </tr>
             </thead>
             <tbody>
-              {SLOT_TIMES.map((time) => (
+              {business.slotTimes.map((time) => (
                 <tr key={time}>
-                  <th scope="row" className="pr-1 text-right font-medium tabular-nums text-muted">
-                    {formatTime(time, lang)}
+                  <th scope="row" className="whitespace-nowrap pr-1 text-right font-medium tabular-nums text-muted">
+                    {formatTime(time, lang, business.clock)}
                   </th>
                   {dates.map((date) => {
                     const slot = slots.find((s) => s.resource === resource && s.date === date && s.time === time);
-                    const mine = bookings.find((x) => x.date === date && x.time === time && resourceOf(x.serviceId) === resource);
+                    const mine = bookings.find((x) => x.date === date && x.time === time && x.resource === resource);
                     return (
                       <td
                         key={date}
@@ -345,7 +337,7 @@ function BookingsTab({ demo, t, lang }: Props) {
 
 // --- Trace ---------------------------------------------------------------------------
 
-function TraceTab({ demo, t }: Props) {
+function TraceTab({ demo, business, t, lang }: Props) {
   const turns = demo.snapshot?.turns ?? [];
   const last = turns[0];
   const locked = demo.snapshot?.conversation.status === "human_active";
@@ -354,7 +346,7 @@ function TraceTab({ demo, t }: Props) {
 
   const stats: [string, string][] = [
     [tr.provider, last ? (providerName(last) ?? tr.modes[last.mode]) : tr.none],
-    [tr.latency, last ? `${last.latencyMs.toLocaleString("id-ID")} ms` : tr.none],
+    [tr.latency, last ? `${last.latencyMs.toLocaleString(lang === "id" ? "id-ID" : "en-AU")} ms` : tr.none],
     [tr.tokens, last?.mode === "llm" ? `${last.tokensIn} / ${last.tokensOut}` : "0 / 0"],
     [tr.rate, demo.rateLimit ? `${demo.rateLimit.remaining}/${demo.rateLimit.limit}` : tr.none],
   ];
@@ -405,7 +397,7 @@ function TraceTab({ demo, t }: Props) {
             <li key={x.id} className="rounded-lg border border-line bg-white">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-sm">
                 <time className="tabular-nums text-muted" dateTime={x.createdAt}>
-                  {clockTime(x.createdAt)}
+                  {clockTime(x.createdAt, business)}
                 </time>
                 <span className="font-semibold">{x.mode === "llm" ? `${providerName(x)} (${x.model})` : tr.modes[x.mode]}</span>
                 {x.guard !== "none" ? <Badge variant={x.guard === "injection_blocked" ? "danger" : "info"}>{tr.guardLabels[x.guard]}</Badge> : null}

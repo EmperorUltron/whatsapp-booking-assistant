@@ -9,7 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "vercel-build": "npm run seed:wa && next build",
+    "vercel-build": "next build && npm run seed:wa",
     "seed:wa": "tsx --env-file-if-exists=.env.local scripts/seed-wa.ts"
   },
   "dependencies": {

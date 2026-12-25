@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CONTACT } from "@/lib/core/contact";
 
 export const metadata: Metadata = {
-  title: "Kebijakan privasi | Demo Klinik Sehat Prima",
+  title: "Kebijakan privasi / Privacy policy | Demo CS WhatsApp AI",
   description: "Data apa yang disimpan demo ini, untuk apa, berapa lama, dan cara menghapusnya.",
 };
 
@@ -14,14 +14,14 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
     title: "Kebijakan privasi",
     updated: "Berlaku sejak 22 Desember 2026",
     intro:
-      "Klinik Sehat Prima adalah klinik fiktif. Situs ini demo teknis buatan Daffa Adsya Digital, bukan layanan kesehatan. Jangan mengirim data kesehatan, identitas asli, atau rahasia ke demo ini.",
+      "Klinik Sehat Prima dan Paperbark Lane Plumbing adalah usaha fiktif. Situs ini demo teknis buatan Daffa Adsya Digital, bukan layanan kesehatan atau jasa ledeng. Jangan mengirim data kesehatan, identitas asli, atau rahasia ke demo ini.",
     parts: [
       {
         heading: "Data yang disimpan",
         items: [
           "Isi chat dan booking percobaan yang dibuat di demo.",
           "Kalau WhatsApp disambungkan: nomor WhatsApp atau ID pengguna WhatsApp, dan status kirim pesan. Layar demo hanya menampilkan 4 digit terakhir nomornya.",
-          "Satu cookie sesi supaya demo mengenali percakapan yang sama. Tidak ada cookie iklan atau analitik.",
+          "Satu cookie sesi per contoh usaha supaya demo mengenali percakapan yang sama. Tidak ada cookie iklan atau analitik.",
           "Alamat IP, dipakai sebentar untuk membatasi jumlah permintaan.",
         ],
       },
@@ -53,14 +53,14 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
     title: "Privacy policy",
     updated: "Effective 22 December 2026",
     intro:
-      "Klinik Sehat Prima is a fictional clinic. This site is a technical demo by Daffa Adsya Digital, not a health service. Do not send health data, real identity details or secrets to it.",
+      "Klinik Sehat Prima and Paperbark Lane Plumbing are fictional businesses. This site is a technical demo by Daffa Adsya Digital, not a health or plumbing service. Do not send health data, real identity details or secrets to it.",
     parts: [
       {
         heading: "What is stored",
         items: [
           "Chat messages and trial bookings made in the demo.",
           "If you connect WhatsApp: your WhatsApp number or WhatsApp user ID, and message delivery status. The demo only shows the last 4 digits of the number.",
-          "One session cookie that keeps your conversation together. No advertising or analytics cookies.",
+          "One session cookie per example business that keeps your conversation together. No advertising or analytics cookies.",
           "Your IP address, used briefly to limit the number of requests.",
         ],
       },
@@ -80,7 +80,7 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
         heading: "How long, and how to delete it",
         items: [
           "A session that is not opened for 24 hours can no longer be accessed. Its contents, WhatsApp number included, are deleted from the database at the next automatic clean-up.",
-          "To delete your WhatsApp number right away, send PUTUS on WhatsApp or press Disconnect in the demo.",
+          "To delete your WhatsApp number right away, send STOP on WhatsApp or press Disconnect in the demo.",
           "To delete all chats and trial bookings right away, press the reset button in the demo.",
         ],
       },
@@ -89,16 +89,28 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
   },
 ];
 
+const BACK = {
+  id: [{ href: "/", label: "Kembali ke demo" }],
+  en: [
+    { href: "/au", label: "Back to the Sydney plumber demo" },
+    { href: "/en", label: "Back to the Jakarta clinic demo" },
+  ],
+};
+
 export default function PrivacyPage() {
   return (
     <main className="mx-auto max-w-2xl px-5 py-10 leading-relaxed">
-      <Link href="/" className="rounded font-semibold text-brand underline underline-offset-4 hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-        Kembali ke demo
-      </Link>
       {SECTIONS.map((s) => (
-        <article key={s.lang} lang={s.lang} className="mt-8 border-t border-line pt-8 first-of-type:border-0 first-of-type:pt-0">
+        <article key={s.lang} id={s.lang} lang={s.lang} className="mt-8 border-t border-line pt-8 first-of-type:border-0 first-of-type:pt-0">
           {s.lang === "id" ? <h1 className="text-2xl font-bold">{s.title}</h1> : <h2 className="text-2xl font-bold">{s.title}</h2>}
           <p className="mt-1 text-sm text-muted">{s.updated}</p>
+          <p className="mt-3 flex flex-wrap gap-x-4">
+            {BACK[s.lang].map((b) => (
+              <Link key={b.href} href={b.href} className="rounded font-semibold text-brand underline underline-offset-4 hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                {b.label}
+              </Link>
+            ))}
+          </p>
           <p className="mt-4">{s.intro}</p>
           {s.parts.map((p) => (
             <section key={p.heading} className="mt-6">

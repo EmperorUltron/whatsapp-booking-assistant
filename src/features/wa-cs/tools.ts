@@ -1,7 +1,9 @@
 import { tool, type ToolSet } from "ai";
 import type { z } from "zod";
-import { addDays, formatDate, formatTime, inPeriod, jakartaToday } from "./dates";
+import type { Business } from "./businesses";
+import { addDays, formatDate, formatTime, inPeriod, localToday } from "./dates";
 import * as db from "./db-queries";
+import { PLAYBOOKS } from "./playbooks";
 import {
   BOOKING_DAYS,
   MAX_TOOL_CALLS_PER_TURN,
@@ -21,6 +23,7 @@ import {
  */
 export interface ToolContext {
   guestSessionId: string;
+  business: Business;
   lang: Lang;
   services: Service[];
   events: ToolEventView[];
@@ -30,8 +33,8 @@ export interface ToolContext {
   booked: boolean;
 }
 
-export function createToolContext(guestSessionId: string, lang: Lang, services: Service[]): ToolContext {
-  return { guestSessionId, lang, services, events: [], calls: 0, offer: null, booked: false };
+export function createToolContext(guestSessionId: string, business: Business, lang: Lang, services: Service[]): ToolContext {
+  return { guestSessionId, business, lang, services, events: [], calls: 0, offer: null, booked: false };
 }
 
 type Result = { ok: boolean } & Record<string, unknown>;
@@ -39,16 +42,19 @@ type Handlers = { [N in ToolName]: (input: ToolInput<N>, ctx: ToolContext) => Pr
 
 const serviceName = (s: Service, lang: Lang) => (lang === "id" ? s.nameId : s.nameEn);
 
-function bookableDate(date: string): boolean {
-  const today = jakartaToday();
+/** The currency is part of the field name, so a model cannot mistake dollars for rupiah. */
+export const priceKey = (b: Business) => `price_${b.currency.toLowerCase()}`;
+
+function bookableDate(date: string, b: Business): boolean {
+  const today = localToday(b.timeZone);
   return date > today && date <= addDays(today, BOOKING_DAYS);
 }
 
-const dateRangeError = (): Result => ({
+const dateRangeError = (b: Business): Result => ({
   ok: false,
   error: "date_not_bookable",
-  bookable_from: addDays(jakartaToday(), 1),
-  bookable_until: addDays(jakartaToday(), BOOKING_DAYS),
+  bookable_from: addDays(localToday(b.timeZone), 1),
+  bookable_until: addDays(localToday(b.timeZone), BOOKING_DAYS),
 });
 
 async function freeTimes(ctx: ToolContext, service: Service, date: string): Promise<string[]> {
@@ -63,7 +69,7 @@ const handlers: Handlers = {
       services: ctx.services.map((s) => ({
         service_id: s.id,
         name: serviceName(s, ctx.lang),
-        price_idr: s.priceIdr,
+        [priceKey(ctx.business)]: s.price,
         duration_min: s.durationMin,
         note: ctx.lang === "id" ? s.noteId : s.noteEn,
       })),
@@ -73,7 +79,7 @@ const handlers: Handlers = {
   async check_available_slots(input, ctx) {
     const service = ctx.services.find((s) => s.id === input.service_id);
     if (!service) return { ok: false, error: "unknown_service", valid_ids: ctx.services.map((s) => s.id) };
-    if (!bookableDate(input.date)) return dateRangeError();
+    if (!bookableDate(input.date, ctx.business)) return dateRangeError(ctx.business);
     const slots = await db.slotsFor(ctx.guestSessionId, service.resource, input.date);
     const available = slots.filter((s) => s.available).map((s) => s.time);
     const matching = available.filter((t) => inPeriod(t, input.period));
@@ -89,7 +95,7 @@ const handlers: Handlers = {
   },
 
   async create_booking(input, ctx) {
-    if (!bookableDate(input.date)) return dateRangeError();
+    if (!bookableDate(input.date, ctx.business)) return dateRangeError(ctx.business);
     const r = await db.createBooking(ctx.guestSessionId, {
       serviceId: input.service_id,
       date: input.date,
@@ -109,14 +115,14 @@ const handlers: Handlers = {
       name: r.customerName,
       interest: serviceName(r.service, ctx.lang),
       urgency: "high",
-      preferredTime: `${formatDate(r.date, ctx.lang, "short")}, ${formatTime(r.time, ctx.lang)}`,
+      preferredTime: `${formatDate(r.date, ctx.lang, "short")}, ${formatTime(r.time, ctx.lang, ctx.business.clock)}`,
       score: 100,
     });
     return {
       ok: true,
       booking_code: r.bookingCode,
       service: serviceName(r.service, ctx.lang),
-      price_idr: r.service.priceIdr,
+      [priceKey(ctx.business)]: r.service.price,
       date: r.date,
       time: r.time,
       customer_name: r.customerName,
@@ -144,13 +150,13 @@ const handlers: Handlers = {
   },
 };
 
-const DESCRIPTIONS: Record<ToolName, string> = {
-  list_services_and_prices: "Official services with price in IDR and duration. The only valid source of prices.",
+const descriptions = (b: Business): Record<ToolName, string> => ({
+  list_services_and_prices: `Official services with price in ${b.currency} and duration. The only valid source of prices.`,
   check_available_slots: "Free and full times for one service on one date. Call it before offering or confirming any time.",
   create_booking: "Books one slot. Needs service, date, exact time and the customer's name, all given by the customer.",
   update_lead_profile: "Saves what is known about the customer for the admin team.",
-  request_human_handoff: "Passes the chat to a human admin: medical questions, complaints, schedule changes, or when asked for a human.",
-};
+  request_human_handoff: PLAYBOOKS[b.id].handoffToolDescription,
+});
 
 /** Single entry point for the LLM loop and the rule-based agent: validate, run, time, log. */
 export async function executeTool<N extends ToolName>(name: N, rawInput: unknown, ctx: ToolContext): Promise<Result> {
@@ -176,11 +182,12 @@ export async function executeTool<N extends ToolName>(name: N, rawInput: unknown
 }
 
 export function buildToolSet(ctx: ToolContext): ToolSet {
+  const description = descriptions(ctx.business);
   return Object.fromEntries(
     (Object.keys(toolInputs) as ToolName[]).map((name) => [
       name,
       tool({
-        description: DESCRIPTIONS[name],
+        description: description[name],
         inputSchema: toolInputs[name] as z.ZodType<unknown>,
         execute: (input: unknown) => executeTool(name, input, ctx),
       }),
@@ -193,7 +200,7 @@ export function slotButtons(ctx: ToolContext, customerName: string | null): Quic
   if (!ctx.offer || ctx.booked) return [];
   const { service, date, times } = ctx.offer;
   return times.slice(0, 3).map((time) => {
-    const t = formatTime(time, ctx.lang);
+    const t = formatTime(time, ctx.lang, ctx.business.clock);
     const d = formatDate(date, ctx.lang);
     const text =
       ctx.lang === "id"

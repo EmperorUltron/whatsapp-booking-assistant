@@ -2,7 +2,8 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/core/db";
 import { AppError } from "@/lib/core/errors";
-import { jakartaToday } from "./dates";
+import { BUSINESSES, type Business, type BusinessId } from "./businesses";
+import { localToday } from "./dates";
 import { ensureSlots } from "./seed";
 import { aiLocked, TRANSITIONS, type ConversationEvent } from "./state-machine";
 import type {
@@ -34,36 +35,44 @@ export const SESSION_TTL_HOURS = 24;
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export async function createSession(): Promise<{ guestSessionId: string; token: string }> {
+export async function createSession(businessId: BusinessId): Promise<{ guestSessionId: string; token: string }> {
   const token = randomBytes(32).toString("base64url");
-  const today = jakartaToday();
+  const business = BUSINESSES[businessId];
   const guestSessionId = await withTransaction(async (c) => {
     // Demo data hygiene: expired sandboxes go away with everything they own.
     await c.query(`DELETE FROM wa_sessions WHERE last_seen_at < now() - make_interval(hours => $1)`, [SESSION_TTL_HOURS]);
-    const s = await c.query<{ id: string }>(`INSERT INTO wa_sessions (token_hash) VALUES ($1) RETURNING id`, [hashToken(token)]);
+    const s = await c.query<{ id: string }>(`INSERT INTO wa_sessions (token_hash, business_id) VALUES ($1, $2) RETURNING id`, [hashToken(token), businessId]);
     const id = s.rows[0]!.id;
     await c.query(`INSERT INTO wa_conversations (guest_session_id) VALUES ($1)`, [id]);
-    await ensureSlots(c, id, today);
+    await ensureSlots(c, id, business, localToday(business.timeZone));
     return id;
   });
   return { guestSessionId, token };
 }
 
-/** Cookie token → session id, or null when unknown or expired. Only the hash is stored. */
-export async function resolveSession(token: string | undefined): Promise<string | null> {
+/** Cookie token → session id, or null when unknown, expired or opened for another business. Only the hash is stored. */
+export async function resolveSession(token: string | undefined, businessId: BusinessId): Promise<string | null> {
   if (!token || token.length > 100) return null;
   const rows = await query<{ id: string }>(
-    `SELECT id FROM wa_sessions WHERE token_hash = $1 AND last_seen_at > now() - make_interval(hours => $2)`,
-    [hashToken(token), SESSION_TTL_HOURS],
+    `SELECT id FROM wa_sessions WHERE token_hash = $1 AND last_seen_at > now() - make_interval(hours => $2) AND business_id = $3`,
+    [hashToken(token), SESSION_TTL_HOURS, businessId],
   );
   return rows[0]?.id ?? null;
 }
 
+/** Fixed when the sandbox was created: it decides the catalog, the calendar and the wording of every later step. */
+export async function businessOf(guestSessionId: string): Promise<Business> {
+  const [r] = await query<{ business_id: BusinessId }>(`SELECT business_id FROM wa_sessions WHERE id = $1`, [guestSessionId]);
+  if (!r) throw new AppError("session_required", "Session expired. Please reload the page.");
+  return BUSINESSES[r.business_id];
+}
+
 /** Called when the page (re)opens: extends the session and tops up slots for a new day. */
 export async function refreshSession(guestSessionId: string): Promise<void> {
+  const business = await businessOf(guestSessionId);
   await withTransaction(async (c) => {
     await c.query(`UPDATE wa_sessions SET last_seen_at = now() WHERE id = $1`, [guestSessionId]);
-    await ensureSlots(c, guestSessionId, jakartaToday());
+    await ensureSlots(c, guestSessionId, business, localToday(business.timeZone));
   });
 }
 
@@ -90,24 +99,26 @@ const toService = (r: ServiceRow): Service => ({
   resource: r.resource,
   nameId: r.name_id,
   nameEn: r.name_en,
-  priceIdr: r.price_idr,
+  price: r.price_idr,
   durationMin: r.duration_min,
   noteId: r.note_id,
   noteEn: r.note_en,
   aliases: r.aliases,
 });
 
-export async function listServices(): Promise<Service[]> {
+export async function listServices(businessId: BusinessId): Promise<Service[]> {
   const rows = await query<ServiceRow>(
-    `SELECT id, resource, name_id, name_en, price_idr, duration_min, note_id, note_en, aliases FROM wa_services ORDER BY sort`,
+    `SELECT id, resource, name_id, name_en, price_idr, duration_min, note_id, note_en, aliases FROM wa_services WHERE business_id = $1 ORDER BY sort`,
+    [businessId],
   );
   if (rows.length === 0) throw new AppError("db_unavailable", "Demo data is not seeded. Run: npm run seed:wa");
   return rows.map(toService);
 }
 
-export async function listArticles(): Promise<Article[]> {
+export async function listArticles(businessId: BusinessId): Promise<Article[]> {
   const rows = await query<{ id: string; title_id: string; title_en: string; body_id: string; body_en: string }>(
-    `SELECT id, title_id, title_en, body_id, body_en FROM wa_articles ORDER BY sort`,
+    `SELECT id, title_id, title_en, body_id, body_en FROM wa_articles WHERE business_id = $1 ORDER BY sort`,
+    [businessId],
   );
   return rows.map((r) => ({ id: r.id, titleId: r.title_id, titleEn: r.title_en, bodyId: r.body_id, bodyEn: r.body_en }));
 }
@@ -299,11 +310,12 @@ export async function updateLead(
 // --- slots and bookings --------------------------------------------------------
 
 export async function slotsFor(guestSessionId: string, resource: Resource, date: string): Promise<{ time: string; available: boolean }[]> {
+  const { timeZone } = await businessOf(guestSessionId);
   return query<{ time: string; available: boolean }>(
     `SELECT slot_time AS time, status = 'available' AS available FROM wa_slots
       WHERE guest_session_id = $1 AND resource = $2 AND slot_date = $3::date AND slot_date > $4::date
       ORDER BY slot_time`,
-    [guestSessionId, resource, date, jakartaToday()],
+    [guestSessionId, resource, date, localToday(timeZone)],
   );
 }
 
@@ -312,8 +324,8 @@ export type BookingResult =
   | { ok: false; reason: "slot_taken" | "slot_not_found" | "unknown_service" | "human_takeover" };
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-export const BOOKING_CODE_PATTERN = /\bKSP-[A-Z0-9]{6}\b/g;
-const newBookingCode = () => `KSP-${Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("")}`;
+export const BOOKING_CODE_PATTERN = new RegExp(`\\b(?:${Object.values(BUSINESSES).map((b) => b.codePrefix).join("|")})-[A-Z0-9]{6}\\b`, "g");
+const newBookingCode = (b: Business) => `${b.codePrefix}-${Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("")}`;
 
 /**
  * Atomic booking. The conditional UPDATE is the availability check: only one
@@ -325,10 +337,12 @@ export async function createBooking(
   guestSessionId: string,
   p: { serviceId: string; date: string; time: string; customerName: string },
 ): Promise<BookingResult> {
+  const business = await businessOf(guestSessionId);
+  const today = localToday(business.timeZone);
   return withTransaction(async (c) => {
     const s = await c.query<ServiceRow>(
-      `SELECT id, resource, name_id, name_en, price_idr, duration_min, note_id, note_en, aliases FROM wa_services WHERE id = $1`,
-      [p.serviceId],
+      `SELECT id, resource, name_id, name_en, price_idr, duration_min, note_id, note_en, aliases FROM wa_services WHERE id = $1 AND business_id = $2`,
+      [p.serviceId, business.id],
     );
     if (!s.rows[0]) return { ok: false, reason: "unknown_service" };
     const service = toService(s.rows[0]);
@@ -342,7 +356,7 @@ export async function createBooking(
         WHERE guest_session_id = $1 AND resource = $2 AND slot_date = $3::date AND slot_time = $4
           AND status = 'available' AND slot_date > $5::date
         RETURNING id`,
-      [...slotKey, jakartaToday()],
+      [...slotKey, today],
     );
 
     if (!taken.rows[0]) {
@@ -358,7 +372,7 @@ export async function createBooking(
       }
       const exists = await c.query(
         `SELECT 1 FROM wa_slots WHERE guest_session_id = $1 AND resource = $2 AND slot_date = $3::date AND slot_time = $4 AND slot_date > $5::date`,
-        [...slotKey, jakartaToday()],
+        [...slotKey, today],
       );
       return { ok: false, reason: exists.rowCount ? "slot_taken" : "slot_not_found" };
     }
@@ -366,7 +380,7 @@ export async function createBooking(
     const b = await c.query<{ booking_code: string }>(
       `INSERT INTO wa_bookings (guest_session_id, slot_id, service_id, customer_name, price_idr, booking_code)
        VALUES ($1,$2,$3,$4,$5,$6) RETURNING booking_code`,
-      [guestSessionId, taken.rows[0].id, service.id, p.customerName, service.priceIdr, newBookingCode()],
+      [guestSessionId, taken.rows[0].id, service.id, p.customerName, service.price, newBookingCode(business)],
     );
     await bumpRev(c, guestSessionId);
     return { ok: true, bookingCode: b.rows[0]!.booking_code, service, date: p.date, time: p.time, customerName: p.customerName, repeated: false };
@@ -374,12 +388,13 @@ export async function createBooking(
 }
 
 export async function getBookings(guestSessionId: string): Promise<BookingsPayload> {
+  const { timeZone } = await businessOf(guestSessionId);
   const [bookings, slots] = await Promise.all([
     query<{
-      booking_code: string; customer_name: string; service_id: string; name_id: string; name_en: string;
+      booking_code: string; customer_name: string; service_id: string; resource: Resource; name_id: string; name_en: string;
       price_idr: number; slot_date: string; slot_time: string; status: "confirmed"; created_at: Date;
     }>(
-      `SELECT b.booking_code, b.customer_name, b.service_id, v.name_id, v.name_en, b.price_idr,
+      `SELECT b.booking_code, b.customer_name, b.service_id, s.resource, v.name_id, v.name_en, b.price_idr,
               s.slot_date::text AS slot_date, s.slot_time, b.status, b.created_at
          FROM wa_bookings b
          JOIN wa_slots s ON s.id = b.slot_id AND s.guest_session_id = b.guest_session_id
@@ -390,7 +405,7 @@ export async function getBookings(guestSessionId: string): Promise<BookingsPaylo
     query<{ resource: Resource; date: string; time: string; available: boolean }>(
       `SELECT resource, slot_date::text AS date, slot_time AS time, status = 'available' AS available
          FROM wa_slots WHERE guest_session_id = $1 AND slot_date > $2::date ORDER BY slot_date, slot_time, resource`,
-      [guestSessionId, jakartaToday()],
+      [guestSessionId, localToday(timeZone)],
     ),
   ]);
   return {
@@ -399,9 +414,10 @@ export async function getBookings(guestSessionId: string): Promise<BookingsPaylo
         code: b.booking_code,
         customerName: b.customer_name,
         serviceId: b.service_id,
+        resource: b.resource,
         serviceNameId: b.name_id,
         serviceNameEn: b.name_en,
-        priceIdr: b.price_idr,
+        price: b.price_idr,
         date: b.slot_date,
         time: b.slot_time,
         status: b.status,

@@ -1,13 +1,15 @@
 import { pool } from "@/lib/core/db";
 
 /**
- * Additive, idempotent schema. Only wa_* objects are created; nothing here
- * drops or alters tables that belong to other portfolios in the same database.
+ * Additive, idempotent schema. Only wa_* objects are touched, and no table,
+ * column or row is ever dropped, so the previous deployment keeps working on it.
+ * That is also why price_idr keeps its name: it holds whole units of the
+ * business's own currency, and renaming it would break the running version.
  */
 export const WA_MIGRATION_SQL = `
 CREATE TABLE IF NOT EXISTS wa_services (
   id           text PRIMARY KEY,
-  resource     text NOT NULL CHECK (resource IN ('gigi','umum','fisio')),
+  resource     text NOT NULL,
   name_id      text NOT NULL,
   name_en      text NOT NULL,
   price_idr    int  NOT NULL CHECK (price_idr > 0),
@@ -141,6 +143,13 @@ CREATE TABLE IF NOT EXISTS wa_deliveries (
   error_code       int
 );
 CREATE INDEX IF NOT EXISTS wa_deliveries_queue_idx ON wa_deliveries (guest_session_id) WHERE status = 'queued';
+
+-- More than one business. Rows from before this change belong to the clinic.
+ALTER TABLE wa_services ADD COLUMN IF NOT EXISTS business_id text NOT NULL DEFAULT 'klinik';
+ALTER TABLE wa_articles ADD COLUMN IF NOT EXISTS business_id text NOT NULL DEFAULT 'klinik';
+ALTER TABLE wa_sessions ADD COLUMN IF NOT EXISTS business_id text NOT NULL DEFAULT 'klinik';
+-- The old list named the clinic's teams only; the seed now checks each business against businesses.ts.
+ALTER TABLE wa_services DROP CONSTRAINT IF EXISTS wa_services_resource_check;
 `;
 
 export async function migrateWa(): Promise<void> {
