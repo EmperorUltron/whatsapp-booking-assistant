@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CONTACT } from "@/lib/core/contact";
+import { AUTHOR } from "@/lib/core/author";
 
 export const metadata: Metadata = {
   title: "Kebijakan privasi / Privacy policy | Demo CS WhatsApp AI",
@@ -12,7 +12,7 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
   {
     lang: "id",
     title: "Kebijakan privasi",
-    updated: "Berlaku sejak 22 Desember 2026",
+    updated: "Berlaku sejak 25 Desember 2026",
     intro:
       "Klinik Sehat Prima dan Paperbark Lane Plumbing adalah usaha fiktif. Situs ini demo teknis buatan Daffa Adsya Digital, bukan layanan kesehatan atau jasa ledeng. Jangan mengirim data kesehatan, identitas asli, atau rahasia ke demo ini.",
     parts: [
@@ -45,13 +45,13 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
           "Untuk menghapus seluruh chat dan booking percobaan sekarang juga, tekan tombol reset di demo.",
         ],
       },
-      { heading: "Kontak", items: [`Pertanyaan soal data di demo ini: ${CONTACT.name}, ${CONTACT.email}.`] },
+      { heading: "Pengelola demo", items: [`${AUTHOR}. Chat, booking percobaan, dan nomor WhatsApp bisa dihapus sendiri dengan cara di atas.`] },
     ],
   },
   {
     lang: "en",
     title: "Privacy policy",
-    updated: "Effective 22 December 2026",
+    updated: "Effective 25 December 2026",
     intro:
       "Klinik Sehat Prima and Paperbark Lane Plumbing are fictional businesses. This site is a technical demo by Daffa Adsya Digital, not a health or plumbing service. Do not send health data, real identity details or secrets to it.",
     parts: [
@@ -84,7 +84,7 @@ const SECTIONS: { lang: "id" | "en"; title: string; updated: string; intro: stri
           "To delete all chats and trial bookings right away, press the reset button in the demo.",
         ],
       },
-      { heading: "Contact", items: [`Questions about data in this demo: ${CONTACT.name}, ${CONTACT.email}.`] },
+      { heading: "Who runs this demo", items: [`${AUTHOR}. You can delete your chats, trial bookings and WhatsApp number yourself in the ways described above.`] },
     ],
   },
 ];

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/core/cn";
-import { CONTACT } from "@/lib/core/contact";
+import { AUTHOR } from "@/lib/core/author";
 import { BUSINESSES, type BusinessId } from "../businesses";
 import type { Lang } from "../schema";
 import { AdminPane } from "./admin-pane";
@@ -98,14 +98,8 @@ export function WaDemo({ businessId = "klinik", initialLang, turnstileSiteKey }:
 
       <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-0.5 border-t border-line bg-white px-3 py-1.5 text-xs text-muted">
         <span>
-          {t.footer.builtBy} {CONTACT.name}
+          {t.footer.builtBy} {AUTHOR}
         </span>
-        <a href={`mailto:${CONTACT.email}`} className={FOOTER_LINK}>
-          {CONTACT.email}
-        </a>
-        <a href={CONTACT.repo} target="_blank" rel="noopener noreferrer" className={FOOTER_LINK}>
-          {t.footer.sourceCode}
-        </a>
         <a href={`/privacy#${lang}`} className={FOOTER_LINK}>
           {t.footer.privacy}
         </a>
