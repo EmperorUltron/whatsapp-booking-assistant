@@ -1,9 +1,10 @@
 import type { BusinessId } from "./businesses";
 import { addDays, formatDate, formatMoney, formatTime, inPeriod, weekday } from "./dates";
-import { emergencyReply, handoffNeed, straightQuotes, type HandoffNeed } from "./guard";
+import { asksIfBot, emergencyReply, handoffNeed, straightQuotes, type HandoffNeed } from "./guard";
 import { copyFor, PLAYBOOKS, type Topic } from "./playbooks";
 import { BOOKING_DAYS, personName, type Article, type Lang, type Period, type Service } from "./schema";
 import { executeTool, priceKey, type ToolContext } from "./tools";
+import { onlyFiller, readVisitDetails } from "./visit";
 
 /**
  * Deterministic agent. It takes over when no LLM key is set or when both
@@ -204,6 +205,9 @@ export interface RulesInput {
   /** The last thing the business said, to understand a bare name as an answer. */
   lastReply: string | null;
   knownName: string | null;
+  /** What this customer has already given, for a business that visits. */
+  knownAddress: string | null;
+  knownPhone: string | null;
 }
 
 /** Questions this agent asks while booking, so "tomorrow" or "1pm" is understood as the answer. */
@@ -361,6 +365,8 @@ function readTimes(parts: Clause[], text: string, answersTime: boolean): { wante
 const PAST = /\b(had|was|were|did|didn't|showed|fixed on)\b/i;
 /** "ok thanks", "sure, I'll think about it": polite, but not a yes to booking. */
 const NOT_YET = /^\s*(ok(ay)?|ya|iya)\b.*\b(thanks|thank you|cheers|ta|makasih|terima ?kasih)\b|\b(think about it|not sure|changed my mind|never ?mind|nah|check with|forget (it|about it)|leave it|too (expensive|much)|another time|hold on|(doesn't|don't) matter|^stop|ga usah|lain kali|kemahalan|let you know|get back to you|don't|do not|no need|not (now|yet)|maybe later|kabari|pikir\w*|nanti (dulu|saja|aja)|jangan|nggak|gak|tidak(?! masalah)|belum)\b/i;
+/** The last question before a visit is booked. It repeats what was agreed, so the next message can be read against it. */
+const ASKED_FOR_VISIT = /the plumber needs (?:a|the) /i;
 const ASK_NAME = { id: "atas nama siapa", en: "what name should I put" };
 
 export function handoffReason(need: HandoffNeed, text: string, lang: Lang, business: BusinessId): string {
@@ -382,9 +388,13 @@ export function handoffReply(need: HandoffNeed, text: string, lang: Lang, busine
 
 export async function runRules(input: RulesInput, ctx: ToolContext): Promise<string> {
   const { lang, services, articles, today } = input;
-  const text = straightQuotes(input.text).trim();
   const id = lang === "id";
   const { business } = ctx;
+  const details = readVisitDetails(straightQuotes(input.text).trim(), business);
+  const askedForVisit = ASKED_FOR_VISIT.test(input.lastReply ?? "");
+  // An address or a number and nothing else is a yes to the booking that was read out with the question.
+  const answersVisit = askedForVisit && (details.address !== null || details.phone !== null || details.streetOnly);
+  const text = answersVisit && (details.streetOnly || onlyFiller(details.rest)) ? "yes" : details.rest.trim();
   const playbook = PLAYBOOKS[business.id];
   const copy = copyFor(business.id, lang);
   const money = (amount: number) => formatMoney(amount, lang, business.currency);
@@ -405,7 +415,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const namesTime = wanted.length + refused.length > 0;
   const article = (topic: Topic) => articleBody(playbook.articles[topic]);
 
-  const need = handoffNeed(text, business.id) ?? (has(text, INTENT.change) ? "human_request" : null);
+  const need = handoffNeed(askedForVisit ? details.rest : input.text, business.id) ?? (has(text, INTENT.change) ? "human_request" : null);
   if (need) {
     await executeTool("request_human_handoff", { reason: handoffReason(need, text, lang, business.id).slice(0, 200) }, ctx);
     return has(text, INTENT.change) ? `${article("change")} ${handoffReply(need, text, lang, business.id)}` : handoffReply(need, text, lang, business.id);
@@ -414,7 +424,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const readBack = input.lastReply?.match(CONFIRM_NAME)?.[1] ?? null;
   const askedForName = readBack !== null || Boolean(input.lastReply?.toLowerCase().includes(ASK_NAME[lang].toLowerCase()));
   // A booking committed by a parallel message can push this one out of openMessages.
-  const newestFirst = [text, ...input.openMessages.map(straightQuotes).reverse()];
+  const newestFirst = [text, ...input.openMessages.map((m) => readVisitDetails(straightQuotes(m), business).rest).reverse()];
   const pick = <T>(fn: (s: string) => T | null): T | null => {
     for (const m of newestFirst) {
       const v = fn(m);
@@ -478,6 +488,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     return `${greet}${parts.join(parts.some((p) => p.includes("\n")) ? "\n\n" : " ")}`;
   }
 
+  if (asksIfBot(text)) return copy.disclosure;
   if (has(text, INTENT.thanks) || (YES.test(text) && !saysYes)) return copy.thanks;
   const service = serviceIn(text);
   if (service) {
@@ -487,6 +498,14 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
       : `${name(service)} is ${money(service.price)}. ${service.noteEn} Which day would you like to book?`;
   }
   return has(text, INTENT.greeting) ? copy.welcome : copy.notUnderstood;
+
+  /** What is still missing before a plumber can be sent, or null. */
+  function askForVisit(service: Service, when: string, customer: string): string | null {
+    if (!business.visit || (input.knownAddress && input.knownPhone)) return null;
+    const needs = [...(input.knownAddress ? [] : ["street address with the suburb"]), ...(input.knownPhone ? [] : ["phone number"])].join(" and a ");
+    const outside = details.streetOnly && !input.knownAddress ? `We only book visits in these suburbs: ${business.visit.suburbs.join(", ")}. If yours is not there, say "talk to a person".\n` : "";
+    return `${outside}Nearly done: ${name(service)}, ${when}, under the name "${customer}". The plumber needs a ${needs}. Could you send ${needs.includes(" and ") ? "both" : "it"}?`;
+  }
 
   async function bookingFlow(): Promise<string> {
     const service = pick(serviceIn);
@@ -526,15 +545,16 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     if (date <= today || date > addDays(today, BOOKING_DAYS)) return `${article("booking")} ${id ? "Mau pilih tanggal lain, kak?" : "Would another date work?"}`;
 
     const day = formatDate(date, lang);
-    if (time && customer && mayBook) {
-      const r = await executeTool("create_booking", { service_id: service.id, date, time, customer_name: customer }, ctx);
+    const visitQuestion = time && customer && mayBook ? askForVisit(service, `${day} at ${clock(time)}`, customer) : null;
+    if (time && customer && mayBook && !visitQuestion) {
+      const r = await executeTool("create_booking", { service_id: service.id, date, time, customer_name: customer, ...(business.visit ? { address: input.knownAddress, phone: input.knownPhone } : {}) }, ctx);
       if (r.ok) {
         const code = String(r.booking_code);
         const price = money(Number(r[priceKey(business)]));
         if (r.already_booked) return id ? `Booking itu sudah tercatat kak, kodenya ${code}. Tidak perlu booking ulang ya.` : `That booking is already in our system, code ${code}. No need to book again.`;
         return id
           ? `Booking berhasil ya kak ${customer}!\n${name(service)}, ${day} jam ${clock(time)}\nBiaya ${price}, ${copy.paymentNote}\nKode booking: ${code}\n${copy.arrival}`
-          : `You're booked, ${customer}!\n${name(service)}, ${day} at ${clock(time)}\n${price}, ${copy.paymentNote}\nBooking code: ${code}\n${copy.arrival}`;
+          : `You're booked, ${customer}!\n${name(service)}, ${day} at ${clock(time)}\n${business.visit ? `${r.address}, phone ${r.phone}\n` : ""}${price}, ${copy.paymentNote}\nBooking code: ${code}\n${copy.arrival}`;
       }
       const free = Array.isArray(r.available_times) ? (r.available_times as string[]) : [];
       const why = r.error === "slot_taken" ? (id ? `sudah penuh` : `is already full`) : id ? `tidak ada di jadwal` : `is not on the schedule`;
@@ -550,7 +570,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     if (time) {
       if (free.includes(time) && inPeriod(time, period)) {
         ctx.offer = null;
-        const toConfirm = customer ?? answered ?? (wantedTime ? readBack : null);
+        if (visitQuestion) return visitQuestion;
+        const toConfirm = customer ?? answered ?? (wantedTime || askedForVisit ? readBack : null);
         if (toConfirm)
           return id
             ? `Saya cek dulu ya kak: ${name(service)}, ${day} jam ${clock(time)}, atas nama "${toConfirm}"? Balas "ya" untuk booking, atau kirim nama yang benar.`

@@ -5,12 +5,13 @@ import { LlmUnavailableError, NoLlmConfiguredError, runToolLoop, type ToolLoopGe
 import { speaks } from "./businesses";
 import { localToday } from "./dates";
 import * as db from "./db-queries";
-import { buildSystemPrompt, checkReply, detectInjection, handoffNeed, promisesAdmin, safeReply, wrapCustomerMessage } from "./guard";
+import { asksIfBot, buildSystemPrompt, checkReply, detectInjection, handoffNeed, promisesAdmin, safeReply, withDisclosure, wrapCustomerMessage } from "./guard";
 import { copyFor } from "./playbooks";
 import { handoffReason, handoffReply, runRules } from "./rules";
 import { MAX_TOOL_ROUNDS, type Lang, type TurnGuard } from "./schema";
 import { aiLocked } from "./state-machine";
-import { buildToolSet, createToolContext, slotButtons } from "./tools";
+import { buildToolSet, createToolContext, executeTool, slotButtons } from "./tools";
+import { readVisitDetails } from "./visit";
 
 export interface AgentDeps {
   /** Tests inject a fake or a spy; production uses Gemini with one fallback. */
@@ -23,7 +24,7 @@ const HISTORY_MESSAGES = 12;
 
 /**
  * One customer turn:
- *   store message → takeover lock → injection block → LLM with tools (or rules)
+ *   store message → takeover lock → danger (fixed reply) → injection block → LLM with tools (or rules)
  *   → check the reply against the database → post it only if no human took over.
  */
 export async function handleCustomerMessage(guestSessionId: string, text: string, askedLang: Lang, deps: AgentDeps = {}): Promise<TurnOutcome> {
@@ -38,6 +39,19 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
   const lang = speaks(business, askedLang);
   const copy = copyFor(business.id, lang);
 
+  // Saved from the customer's own words: the team needs them for an urgent job, and a model may forget them.
+  const visit = readVisitDetails(text, business);
+  if (visit.address || visit.phone) await db.updateLead(guestSessionId, { address: visit.address, phone: visit.phone });
+
+  // Someone who smells gas must not wait for a model whose words would be thrown away anyway.
+  if (handoffNeed(text, business.id) === "safety") {
+    const ctx = createToolContext(guestSessionId, business, lang, []);
+    await db.updateLead(guestSessionId, { urgency: "high" });
+    await executeTool("request_human_handoff", { reason: handoffReason("safety", text, lang, business.id).slice(0, 200) }, ctx);
+    const posted = await db.insertAiReply(guestSessionId, handoffReply("safety", text, lang, business.id), []);
+    return finish({ mode: "rules", guard: posted ? "safety_reply" : "reply_dropped_human_lock", llmInvoked: false, provider: "rules", model: "fixed-safety-reply", tools: ctx.events });
+  }
+
   if (detectInjection(text)) {
     await db.insertAiReply(guestSessionId, copy.injectionBlocked, []);
     return finish({ mode: "blocked", guard: "injection_blocked", llmInvoked: false });
@@ -49,6 +63,7 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
     db.recentHistory(guestSessionId, HISTORY_MESSAGES),
     db.getLead(guestSessionId),
   ]);
+  const lastReply = history.filter((m) => m.role !== "customer").at(-1)?.body ?? null;
   const today = localToday(business.timeZone);
   const ctx = createToolContext(guestSessionId, business, lang, services);
   const llm = deps.llm ?? runToolLoop;
@@ -75,22 +90,21 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
       tokensOut: result.usage.outputTokens,
     };
     const { bookings } = await db.getBookings(guestSessionId);
-    const problem = checkReply(reply, { currency: business.currency, services, articles, bookingCodes: bookings.map((b) => b.code) });
+    const problem = checkReply(reply, { currency: business.currency, services, articles, bookings, bookedNow: ctx.booked });
     if (problem) {
       console.warn(`[wa-agent] reply replaced: ${problem}`);
-      reply = safeReply(problem, services, lang, business);
+      reply = safeReply(problem, services, lang, business, bookings);
       guard = "output_corrected";
     }
   } catch (err) {
     if (!(err instanceof NoLlmConfiguredError || err instanceof LlmUnavailableError)) throw err;
     const openMessages = await db.openCustomerMessages(guestSessionId);
-    const lastReply = history.filter((m) => m.role !== "customer").at(-1)?.body ?? null;
     // A provider may have used up the tool budget before failing; the rules get their own.
     ctx.calls = 0;
     // If a provider committed the booking and then failed, confirm that booking instead of starting over.
     reply = ctx.booked
       ? copy.bookingRecovered
-      : await runRules({ text, lang, today, services, articles, openMessages, lastReply, knownName: lead.name }, ctx);
+      : await runRules({ text, lang, today, services, articles, openMessages, lastReply, knownName: lead.name, knownAddress: lead.address, knownPhone: lead.phone }, ctx);
     turn = {
       mode: "rules",
       llmInvoked: err instanceof LlmUnavailableError,
@@ -100,17 +114,21 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
     };
   }
 
-  // Safety net: symptoms or urgent jobs, complaints and "I want a human" always reach a person,
-  // and a safety message is never answered with the model's own words.
+  // Safety net: complaints and "I want a human" always reach a person.
   const calledTool = ctx.events.some((e) => e.tool === "request_human_handoff" && e.ok);
-  const need = handoffNeed(text, business.id);
+  // "Call me on 0491 570 006" answers the question about a number; without that question it asks for a call.
+  const need = handoffNeed(visit.phone && /\b(phone|number)\b/i.test(lastReply ?? "") ? visit.rest : text, business.id);
   if (need) {
-    if (!calledTool) await db.transitionConversation(guestSessionId, "request_handoff", handoffReason(need, text, lang, business.id));
-    if (need === "safety" || !calledTool) reply = handoffReply(need, text, lang, business.id);
+    if (!calledTool) {
+      await db.transitionConversation(guestSessionId, "request_handoff", handoffReason(need, text, lang, business.id));
+      reply = handoffReply(need, text, lang, business.id);
+    }
   } else if (turn.mode === "llm" && !calledTool && promisesAdmin(reply)) {
     // The model said an admin will follow up but did not call the tool: make the promise true.
     await db.transitionConversation(guestSessionId, "request_handoff", handoffReason("promised", text, lang, business.id));
   }
+
+  if (asksIfBot(text)) reply = withDisclosure(reply, copy.disclosure);
 
   // A committed booking must always reach the customer with its code.
   const booked = ctx.events.findLast((e) => e.tool === "create_booking" && e.ok)?.result as { booking_code?: string } | undefined;

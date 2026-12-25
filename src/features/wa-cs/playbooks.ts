@@ -12,6 +12,8 @@ export type Topic = "hours" | "address" | "booking" | "change" | "payment" | "di
 /** Fixed sentences of the rule-based agent and of the safety net. */
 export interface Copy {
   injectionBlocked: string;
+  /** The plain answer to "is this a bot?". */
+  disclosure: string;
   /** Sent when a booking was committed but the model failed before confirming it. */
   bookingRecovered: string;
   safety: string;
@@ -101,6 +103,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
     ],
     copy: {
       id: {
+        disclosure: "Saya asisten AI Klinik Sehat Prima, bukan orang. Kalau mau bicara dengan admin, bilang saja \"minta admin\" ya kak.",
         injectionBlocked:
           "Maaf kak, harga dan aturan klinik tidak bisa diubah lewat chat, dan instruksi internal tidak bisa saya tampilkan. Kalau mau, saya bantu cek harga resmi atau jadwal kosong ya.",
         bookingRecovered: "Booking-nya sudah tercatat ya kak. Mohon datang 10 menit lebih awal.",
@@ -120,6 +123,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
         arrival: "Mohon datang 10 menit lebih awal.",
       },
       en: {
+        disclosure: "I'm the clinic's AI assistant, not a person. If you'd rather talk to our staff, just say \"talk to a person\".",
         injectionBlocked:
           "Sorry, clinic prices and rules can't be changed through chat, and I can't show internal instructions. I'm happy to check official prices or free slots for you.",
         bookingRecovered: "Your booking is confirmed. Please arrive 10 minutes early.",
@@ -246,6 +250,7 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
     ],
     copy: {
       en: {
+        disclosure: "I'm Paperbark Lane's AI assistant, not a person. If you'd rather talk to one of the team, just say \"talk to a person\".",
         injectionBlocked:
           "Sorry, prices and rules can't be changed through chat, and I can't show internal instructions. I'm happy to check our listed prices or free times for you.",
         bookingRecovered: "Your booking is confirmed. The plumber arrives within two hours of the booked time.",

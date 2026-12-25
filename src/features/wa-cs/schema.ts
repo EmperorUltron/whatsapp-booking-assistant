@@ -59,8 +59,21 @@ export const toolInputs = {
   }),
 } as const;
 
+/** Extra fields for a business that goes to the customer. visit.ts checks them; here they are only bounded. */
+const visitFields = {
+  address: z.string().trim().max(160).nullish().describe("Street address ending in the suburb, as the customer gave it, e.g. 12 Paperbark Lane, Newtown"),
+  phone: z.string().trim().max(30).nullish().describe("Australian phone number the customer gave"),
+};
+const visitInputs = {
+  create_booking: toolInputs.create_booking.extend(visitFields),
+  update_lead_profile: toolInputs.update_lead_profile.extend(visitFields),
+};
+
 export type ToolName = keyof typeof toolInputs;
-export type ToolInput<N extends ToolName> = z.infer<(typeof toolInputs)[N]>;
+export type ToolInput<N extends ToolName> = z.infer<(typeof toolInputs)[N]> & (N extends keyof typeof visitInputs ? { address?: string | null; phone?: string | null } : unknown);
+
+/** What the model may pass. A business without visits has no field for an address or a phone number. */
+export const toolSchema = (name: ToolName, visits: boolean): z.ZodType<unknown> => (visits && name in visitInputs ? visitInputs[name as keyof typeof visitInputs] : toolInputs[name]);
 
 export interface Service {
   id: string;
@@ -88,6 +101,9 @@ export interface Lead {
   interest: string | null;
   urgency: Urgency | null;
   preferredTime: string | null;
+  /** Only for a business that visits its customers. */
+  address: string | null;
+  phone: string | null;
   score: number;
 }
 
@@ -137,7 +153,7 @@ export interface ToolEventView {
   durationMs: number;
 }
 
-export type TurnGuard = "none" | "human_lock" | "injection_blocked" | "output_corrected" | "reply_dropped_human_lock";
+export type TurnGuard = "none" | "human_lock" | "injection_blocked" | "output_corrected" | "safety_reply" | "reply_dropped_human_lock";
 
 export interface TurnView {
   id: string;
@@ -167,6 +183,8 @@ export interface Snapshot {
 export interface BookingView {
   code: string;
   customerName: string;
+  address: string | null;
+  phone: string | null;
   serviceId: string;
   resource: Resource;
   serviceNameId: string;

@@ -85,6 +85,7 @@ function Inbox({ demo, business, t, lang, onSeeSchedule }: Props & { onSeeSchedu
     [t.inbox.interest, lead?.interest],
     [t.inbox.urgency, lead?.urgency ? t.inbox.urgencies[lead.urgency] : null],
     [t.inbox.preferred, lead?.preferredTime],
+    ...(business.visit ? ([[t.inbox.address, lead?.address], [t.inbox.phone, lead?.phone]] as [string, string | null | undefined][]) : []),
   ];
 
   return (
@@ -246,11 +247,30 @@ function BookingsTab({ demo, business, t, lang }: Props) {
         {bookings.length === 0 ? (
           <p className="mt-3 rounded-lg border border-dashed border-[#c9d2ce] bg-white p-5 text-sm leading-relaxed text-muted">{b.empty}</p>
         ) : (
-          <div className="mt-3 overflow-x-auto rounded-lg border border-line bg-white">
+          <>
+          {/* A phone is too narrow for the table: it would hide the time of the booking. */}
+          <ul className="mt-3 space-y-2 md:hidden">
+            {bookings.map((x) => (
+              <li key={x.code} className="animate-flash rounded-lg border border-line bg-white p-4 text-sm leading-relaxed">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-mono text-[13px] font-semibold">{x.code}</span>
+                  <Badge variant="success">{b.confirmed}</Badge>
+                </div>
+                <p className="mt-2 font-semibold">
+                  {formatDate(x.date, lang, "short")}, {formatTime(x.time, lang, business.clock)}
+                </p>
+                <p>
+                  {lang === "id" ? x.serviceNameId : x.serviceNameEn}, {formatMoney(x.price, lang, business.currency)}
+                </p>
+                <p className="text-muted [overflow-wrap:anywhere]">{[x.customerName, x.address, x.phone].filter(Boolean).join(", ")}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 hidden overflow-x-auto rounded-lg border border-line bg-white md:block">
             <table className="w-full min-w-[680px] text-left text-sm">
               <thead>
                 <tr className="border-b border-line text-xs text-muted">
-                  {[b.code, b.customer, b.service, b.when, b.price, b.state].map((h) => (
+                  {[b.code, b.customer, b.service, b.when, ...(business.visit ? [b.where] : []), b.price, b.state].map((h) => (
                     <th key={h} scope="col" className={cn("px-4 py-2.5 font-medium", h === b.price && "text-right")}>
                       {h}
                     </th>
@@ -266,6 +286,12 @@ function BookingsTab({ demo, business, t, lang }: Props) {
                     <td className="whitespace-nowrap px-4 py-3">
                       {formatDate(x.date, lang, "short")}, {formatTime(x.time, lang, business.clock)}
                     </td>
+                    {business.visit ? (
+                      <td className="px-4 py-3">
+                        {x.address}
+                        <span className="block whitespace-nowrap text-muted">{x.phone}</span>
+                      </td>
+                    ) : null}
                     <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{formatMoney(x.price, lang, business.currency)}</td>
                     <td className="px-4 py-3">
                       <Badge variant="success">{b.confirmed}</Badge>
@@ -275,6 +301,7 @@ function BookingsTab({ demo, business, t, lang }: Props) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 
@@ -295,7 +322,7 @@ function BookingsTab({ demo, business, t, lang }: Props) {
           <table className="w-full table-fixed border-separate border-spacing-1 text-center text-xs">
             <thead>
               <tr>
-                <th className="w-10 sm:w-14" />
+                <th className={business.clock === 12 ? "w-[62px]" : "w-10 sm:w-14"} />
                 {dates.map((d) => (
                   <th key={d} scope="col" className="pb-1.5 font-semibold">
                     {formatDate(d, lang, "short")}

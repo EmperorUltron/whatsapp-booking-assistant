@@ -133,12 +133,14 @@ interface ConversationRow {
   lead_interest: string | null;
   lead_urgency: Urgency | null;
   lead_preferred_time: string | null;
+  lead_address: string | null;
+  lead_phone: string | null;
   lead_score: number;
   rev: string;
   created_at: Date;
 }
 
-const CONVERSATION_COLUMNS = `id, status, handoff_reason, lead_name, lead_interest, lead_urgency, lead_preferred_time, lead_score, rev, created_at`;
+const CONVERSATION_COLUMNS = `id, status, handoff_reason, lead_name, lead_interest, lead_urgency, lead_preferred_time, lead_address, lead_phone, lead_score, rev, created_at`;
 
 /** Row lock: serializes takeover, AI replies, tool writes and bookings of one conversation. */
 async function lockConversation(c: PoolClient, guestSessionId: string): Promise<ConversationRow> {
@@ -261,7 +263,7 @@ export async function openCustomerMessages(guestSessionId: string): Promise<stri
     `SELECT body FROM wa_messages
       WHERE guest_session_id = $1 AND role = 'customer'
         AND created_at > COALESCE((SELECT max(created_at) FROM wa_bookings WHERE guest_session_id = $1), '-infinity')
-      ORDER BY id DESC LIMIT 6`,
+      ORDER BY id DESC LIMIT 8`,
     [guestSessionId],
   );
   return rows.map((r) => r.body).reverse();
@@ -272,6 +274,8 @@ const toLead = (r: ConversationRow): Lead => ({
   interest: r.lead_interest,
   urgency: r.lead_urgency,
   preferredTime: r.lead_preferred_time,
+  address: r.lead_address,
+  phone: r.lead_phone,
   score: r.lead_score,
 });
 
@@ -290,7 +294,7 @@ export async function getLead(guestSessionId: string): Promise<Lead> {
 /** Merges: null or missing fields keep the stored value. */
 export async function updateLead(
   guestSessionId: string,
-  p: { name?: string | null; interest?: string | null; urgency?: Urgency | null; preferredTime?: string | null; score: number },
+  p: { name?: string | null; interest?: string | null; urgency?: Urgency | null; preferredTime?: string | null; address?: string | null; phone?: string | null; score?: number },
 ): Promise<Lead | null> {
   return withTransaction(async (c) => {
     const conv = await lockConversation(c, guestSessionId);
@@ -299,9 +303,9 @@ export async function updateLead(
       `UPDATE wa_conversations SET
          lead_name = COALESCE($2, lead_name), lead_interest = COALESCE($3, lead_interest),
          lead_urgency = COALESCE($4, lead_urgency), lead_preferred_time = COALESCE($5, lead_preferred_time),
-         lead_score = $6, rev = rev + 1, updated_at = now()
+         lead_score = COALESCE($6, lead_score), lead_address = COALESCE($7, lead_address), lead_phone = COALESCE($8, lead_phone), rev = rev + 1, updated_at = now()
        WHERE guest_session_id = $1 RETURNING ${CONVERSATION_COLUMNS}`,
-      [guestSessionId, p.name ?? null, p.interest ?? null, p.urgency ?? null, p.preferredTime ?? null, p.score],
+      [guestSessionId, p.name ?? null, p.interest ?? null, p.urgency ?? null, p.preferredTime ?? null, p.score ?? null, p.address ?? null, p.phone ?? null],
     );
     return toLead(r.rows[0]!);
   });
@@ -320,8 +324,8 @@ export async function slotsFor(guestSessionId: string, resource: Resource, date:
 }
 
 export type BookingResult =
-  | { ok: true; bookingCode: string; service: Service; date: string; time: string; customerName: string; repeated: boolean }
-  | { ok: false; reason: "slot_taken" | "slot_not_found" | "unknown_service" | "human_takeover" };
+  | { ok: true; bookingCode: string; service: Service; date: string; time: string; customerName: string; address: string | null; phone: string | null; repeated: boolean }
+  | { ok: false; reason: "slot_taken" | "slot_not_found" | "unknown_service" | "human_takeover" | "missing_visit_details" };
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const BOOKING_CODE_PATTERN = new RegExp(`\\b(?:${Object.values(BUSINESSES).map((b) => b.codePrefix).join("|")})-[A-Z0-9]{6}\\b`, "g");
@@ -335,10 +339,12 @@ const newBookingCode = (b: Business) => `${b.codePrefix}-${Array.from({ length: 
  */
 export async function createBooking(
   guestSessionId: string,
-  p: { serviceId: string; date: string; time: string; customerName: string },
+  p: { serviceId: string; date: string; time: string; customerName: string; address?: string | null; phone?: string | null },
 ): Promise<BookingResult> {
   const business = await businessOf(guestSessionId);
   const today = localToday(business.timeZone);
+  const address = p.address ?? null;
+  const phone = p.phone ?? null;
   return withTransaction(async (c) => {
     const s = await c.query<ServiceRow>(
       `SELECT id, resource, name_id, name_en, price_idr, duration_min, note_id, note_en, aliases FROM wa_services WHERE id = $1 AND business_id = $2`,
@@ -346,6 +352,8 @@ export async function createBooking(
     );
     if (!s.rows[0]) return { ok: false, reason: "unknown_service" };
     const service = toService(s.rows[0]);
+    // Nobody can drive to a booking without an address, whoever asks for it.
+    if (business.visit && (!address || !phone)) return { ok: false, reason: "missing_visit_details" };
 
     const conv = await lockConversation(c, guestSessionId);
     if (aiLocked(conv.status)) return { ok: false, reason: "human_takeover" };
@@ -361,14 +369,14 @@ export async function createBooking(
 
     if (!taken.rows[0]) {
       // Same person repeating the same booking (a retry or an LLM fallback): return the existing code.
-      const own = await c.query<{ booking_code: string }>(
-        `SELECT b.booking_code FROM wa_bookings b JOIN wa_slots s ON s.id = b.slot_id AND s.guest_session_id = b.guest_session_id
+      const own = await c.query<{ booking_code: string; customer_address: string | null; customer_phone: string | null }>(
+        `SELECT b.booking_code, b.customer_address, b.customer_phone FROM wa_bookings b JOIN wa_slots s ON s.id = b.slot_id AND s.guest_session_id = b.guest_session_id
           WHERE b.guest_session_id = $1 AND s.resource = $2 AND s.slot_date = $3::date AND s.slot_time = $4
             AND b.service_id = $5 AND lower(b.customer_name) = lower($6)`,
         [...slotKey, service.id, p.customerName],
       );
       if (own.rows[0]) {
-        return { ok: true, bookingCode: own.rows[0].booking_code, service, date: p.date, time: p.time, customerName: p.customerName, repeated: true };
+        return { ok: true, bookingCode: own.rows[0].booking_code, service, date: p.date, time: p.time, customerName: p.customerName, address: own.rows[0].customer_address, phone: own.rows[0].customer_phone, repeated: true };
       }
       const exists = await c.query(
         `SELECT 1 FROM wa_slots WHERE guest_session_id = $1 AND resource = $2 AND slot_date = $3::date AND slot_time = $4 AND slot_date > $5::date`,
@@ -378,12 +386,12 @@ export async function createBooking(
     }
 
     const b = await c.query<{ booking_code: string }>(
-      `INSERT INTO wa_bookings (guest_session_id, slot_id, service_id, customer_name, price_idr, booking_code)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING booking_code`,
-      [guestSessionId, taken.rows[0].id, service.id, p.customerName, service.price, newBookingCode(business)],
+      `INSERT INTO wa_bookings (guest_session_id, slot_id, service_id, customer_name, price_idr, booking_code, customer_address, customer_phone)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING booking_code`,
+      [guestSessionId, taken.rows[0].id, service.id, p.customerName, service.price, newBookingCode(business), address, phone],
     );
     await bumpRev(c, guestSessionId);
-    return { ok: true, bookingCode: b.rows[0]!.booking_code, service, date: p.date, time: p.time, customerName: p.customerName, repeated: false };
+    return { ok: true, bookingCode: b.rows[0]!.booking_code, service, date: p.date, time: p.time, customerName: p.customerName, address, phone, repeated: false };
   });
 }
 
@@ -392,9 +400,9 @@ export async function getBookings(guestSessionId: string): Promise<BookingsPaylo
   const [bookings, slots] = await Promise.all([
     query<{
       booking_code: string; customer_name: string; service_id: string; resource: Resource; name_id: string; name_en: string;
-      price_idr: number; slot_date: string; slot_time: string; status: "confirmed"; created_at: Date;
+      price_idr: number; customer_address: string | null; customer_phone: string | null; slot_date: string; slot_time: string; status: "confirmed"; created_at: Date;
     }>(
-      `SELECT b.booking_code, b.customer_name, b.service_id, s.resource, v.name_id, v.name_en, b.price_idr,
+      `SELECT b.booking_code, b.customer_name, b.service_id, s.resource, v.name_id, v.name_en, b.price_idr, b.customer_address, b.customer_phone,
               s.slot_date::text AS slot_date, s.slot_time, b.status, b.created_at
          FROM wa_bookings b
          JOIN wa_slots s ON s.id = b.slot_id AND s.guest_session_id = b.guest_session_id
@@ -413,6 +421,8 @@ export async function getBookings(guestSessionId: string): Promise<BookingsPaylo
       (b): BookingView => ({
         code: b.booking_code,
         customerName: b.customer_name,
+        address: b.customer_address,
+        phone: b.customer_phone,
         serviceId: b.service_id,
         resource: b.resource,
         serviceNameId: b.name_id,

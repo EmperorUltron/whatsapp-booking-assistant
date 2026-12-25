@@ -13,11 +13,12 @@ import { parseDate, parseName, parseTime } from "@/features/wa-cs/rules";
 import type { Snapshot } from "@/features/wa-cs/schema";
 import { seedWa } from "@/features/wa-cs/seed";
 import { dictFor } from "@/features/wa-cs/ui/i18n";
-import { call, lastAi, visitor } from "./helpers";
+import { call, customerOf, lastAi, visitor } from "./helpers";
 
 const plumber = BUSINESSES["plumber-au"];
 const tomorrow = () => addDays(localToday(plumber.timeZone), 1);
-const newSession = async () => (await db.createSession("plumber-au")).guestSessionId;
+/** A customer whose address and number are known, so these tests are about names and times only. See wa-visit.test.ts. */
+const newSession = async () => (await customerOf("plumber-au")).guestSessionId;
 const says = (text: string): ToolLoopGenerator => async () => ({ text, provider: "gemini", model: "scripted", steps: 1, usage: { inputTokens: 1, outputTokens: 1 } });
 const prompt = (id: string) => dictFor("plumber-au", "en").prompts.find((p) => p.id === id)!.text;
 
@@ -197,7 +198,7 @@ describe("dollar amounts from the model are checked like rupiah", () => {
   ])("%s", (t, want) => expect(extractAmounts(t, "AUD")).toEqual(want));
 
   it("accepts listed prices and refuses invented prices, bookings and discounts", async () => {
-    const facts = { currency: "AUD" as const, services: await db.listServices("plumber-au"), articles: await db.listArticles("plumber-au"), bookingCodes: [] };
+    const facts = { currency: "AUD" as const, services: await db.listServices("plumber-au"), articles: await db.listArticles("plumber-au"), bookings: [] };
     expect(checkReply("Blocked Drain Clearing is $289 including GST, about 60 minutes.", facts)).toBeNull();
     expect(checkReply("I can do the drain for $250.", facts)).toBe("unknown_price");
     expect(checkReply("You're all booked in for Friday!", facts)).toBe("unbacked_booking_claim");
@@ -225,14 +226,14 @@ it.each([
   ["klinik", "id", ["Booking scaling gigi besok jam 1 siang an Budi"], "scaling-gigi"],
   ["klinik", "id", ["Fisioterapi", "besok", "jam 1 siang", "Budi", "ya"], "fisioterapi"],
 ] as const)("rule mode follows its own questions to a booking (%s)", async (business, lang, messages, serviceId) => {
-  const { guestSessionId: id } = await db.createSession(business);
+  const { guestSessionId: id } = await customerOf(business);
   for (const m of messages) await handleCustomerMessage(id, m, lang);
   expect((await db.getBookings(id)).bookings.map((b) => b.serviceId)).toEqual([serviceId]);
 });
 
 describe("rule mode answers common questions", () => {
   const ask = async (business: "klinik" | "plumber-au", text: string) => {
-    const { guestSessionId: id } = await db.createSession(business);
+    const { guestSessionId: id } = await customerOf(business);
     await handleCustomerMessage(id, text, "en");
     return lastAi((await db.getSnapshot(id)) as Snapshot).body;
   };
@@ -249,7 +250,7 @@ describe("rule mode answers common questions", () => {
     ["plumber-au", "en", "How much to fix a leaking tap?", ["ok thanks", "sure, I'll think about it", "please don't bother"], /^No worries/],
   ] as const)("a polite close is not a yes to booking (%s)", async (business, lang, question, closings, want) => {
     for (const closing of closings) {
-      const { guestSessionId: id } = await db.createSession(business);
+      const { guestSessionId: id } = await customerOf(business);
       await handleCustomerMessage(id, question, lang);
       await handleCustomerMessage(id, closing, lang);
       expect(lastAi((await db.getSnapshot(id)) as Snapshot).body, closing).toMatch(want);
@@ -261,7 +262,7 @@ describe("rule mode answers common questions", () => {
     ["klinik", "id", ["Scaling gigi besok", "jam 1 siang"], ["nanti dulu ya", "ok makasih", "tidak jadi", "oke", "siap", "ga usah", "lain kali", "kemahalan"]],
   ] as const)("only a name books, when a name was asked for (%s)", async (business, lang, start, refusals) => {
     for (const refusal of refusals) {
-      const { guestSessionId: id } = await db.createSession(business);
+      const { guestSessionId: id } = await customerOf(business);
       for (const m of [...start, refusal]) await handleCustomerMessage(id, m, lang);
       expect((await db.getBookings(id)).bookings, refusal).toEqual([]);
     }
@@ -292,7 +293,7 @@ describe("rule mode answers common questions", () => {
     ["klinik", "id", ["Scaling gigi besok", "jam 1 siang", "budi"], ["mau ganti nama jadi Karen", "namanya Karen", "bukan, atas nama Karen"], "Karen"],
   ] as const)("only a plain yes confirms the name that was read back (%s)", async (business, lang, start, replies, booked) => {
     for (const reply of replies) {
-      const { guestSessionId: id } = await db.createSession(business);
+      const { guestSessionId: id } = await customerOf(business);
       for (const m of [...start, reply]) await handleCustomerMessage(id, m, lang);
       expect((await db.getBookings(id)).bookings.map((b) => b.customerName), reply).toEqual(booked ? [booked] : []);
     }
@@ -305,7 +306,7 @@ describe("rule mode answers common questions", () => {
     ["klinik", "Dental scaling tomorrow at 1pm, name is Karen, I'll let you know"],
     ["klinik", "Is there a slot tomorrow at 13:00 for dental scaling? My name is Karen"],
   ] as const)("a first message without a clear request to book is not booked (%s: %s)", async (business, text) => {
-    const { guestSessionId: id } = await db.createSession(business);
+    const { guestSessionId: id } = await customerOf(business);
     await handleCustomerMessage(id, text, "en");
     expect((await db.getBookings(id)).bookings).toEqual([]);
   });
@@ -357,7 +358,7 @@ describe("rule mode answers common questions", () => {
     ["klinik", "id", ["mau booking scaling gigi besok, atas nama Budi", "jam 8 kepagian, booking jam 10 aja", "ya"], "10:00"],
     ["klinik", "en", ["I'm not feeling great, can I book a general consultation tomorrow at 10:00, my name is Anna", "yes"], "10:00"],
   ] as const)("the time that was agreed is the time that is booked (%s, %s: %s)", async (business, lang, messages, time) => {
-    const { guestSessionId: id } = await db.createSession(business);
+    const { guestSessionId: id } = await customerOf(business);
     for (const m of messages) await handleCustomerMessage(id, m, lang);
     expect((await db.getBookings(id)).bookings.map((b) => b.time)).toEqual([time]);
   });
@@ -410,7 +411,7 @@ describe("rule mode answers common questions", () => {
     ...["kalau suami setuju", "tapi belum pasti", "jangan dulu ya", "asal murah"].map((n) => ["klinik", "id", `Mau booking scaling gigi besok jam 10 atas nama Budi ${n}`, 0] as const),
     ["klinik", "id", "Booking scaling gigi besok jam 10 atas nama Siti Nur'aini ya kak", 1], ["plumber-au", "en", "Can I book a leaking tap tomorrow at 11pm, name is Sam", 0],
   ] as const)("one message books only when it holds nothing but the request (%s, %s: %s)", async (business, lang, text, n) => {
-    const { guestSessionId: id } = await db.createSession(business);
+    const { guestSessionId: id } = await customerOf(business);
     await handleCustomerMessage(id, text, lang);
     expect((await db.getBookings(id)).bookings).toHaveLength(n);
   });
@@ -421,7 +422,7 @@ describe("rule mode answers common questions", () => {
   ] as const)("any mix of a refused and a wanted time never proposes the first or hides the second (%s)", async (business, lang, first, refused, wanted, noes, yeses, joins) => {
     const wrong: string[] = [];
     for (const no of noes) for (const yes of yeses) for (const join of joins) for (const text of [no + join + yes, yes + join + no]) {
-      const { guestSessionId: id } = await db.createSession(business);
+      const { guestSessionId: id } = await customerOf(business);
       for (const m of [first, text]) await handleCustomerMessage(id, m, lang);
       const { body } = lastAi((await db.getSnapshot(id)) as Snapshot);
       const booked = (await db.getBookings(id)).bookings.length > 0;
@@ -434,7 +435,7 @@ describe("rule mode answers common questions", () => {
     ...["I'm busy until 11am", "I'm at work until 11am, anything after that?", "I can't do anything other than 11am", "I can't come any earlier than 11am", "is 11am not available?"].map((t) => ["plumber-au", "en", sam, t, ["7:00 am", "11:00 am", "1:00 pm"]] as const),
     ...["saya gak bisa sebelum jam 10", "sibuk sampai jam 10 kak", "gak bisa selain jam 10", "gak bisa jam 10?"].map((t) => ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", t, ["08.00", "10.00", "13.00"]] as const),
   ] as const)("an unclear no gets every free time (%s, %s: %s / %s)", async (business, lang, first, text, times) => {
-    const { guestSessionId: id } = await db.createSession(business);
+    const { guestSessionId: id } = await customerOf(business);
     for (const m of [first, text]) await handleCustomerMessage(id, m, lang);
     const { body } = lastAi((await db.getSnapshot(id)) as Snapshot);
     for (const t of times) expect(body).toContain(t);
@@ -443,14 +444,14 @@ describe("rule mode answers common questions", () => {
     ["plumber-au", "en", sam, "tomorrow isn't great in the morning, 1pm?", "at 1:00 pm"], ["plumber-au", "en", sam, "tomorrow not too early please", "11:00 am"], ["plumber-au", "en", sam, "tomorrow doesn't work at 7am, 11am is fine", "11:00 am"], ["plumber-au", "en", sam, "I can't do tomorrow morning, afternoon is fine", ": 1:00 pm"],
     ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "besok gak bisa jam 8, jam 10 aja", "jam 10.00"], ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "besok gak bisa pagi, jam 13 aja", "jam 13.00"], ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "besok gak ada yang sore kak", "13.00"],
   ] as const)("a no about part of a day keeps the day (%s, %s: %s / %s)", async (business, lang, first, text, reply) => {
-    const { guestSessionId: id } = await db.createSession(business);
+    const { guestSessionId: id } = await customerOf(business);
     for (const m of [first, text]) await handleCustomerMessage(id, m, lang);
     const { body } = lastAi((await db.getSnapshot(id)) as Snapshot);
     expect(body).toContain(reply);
     expect(body).toContain(formatDate(addDays(localToday(BUSINESSES[business].timeZone), 1), lang));
   });
   it.each([["plumber-au", "en", sam, "I can't do tomorrow", "which day"], ["plumber-au", "en", sam, "tomorrow doesn't work for me", "which day"], ["klinik", "id", "Mau booking scaling gigi besok atas nama Budi", "besok gak bisa", "untuk hari apa"]] as const)("a refused day asks for another one (%s, %s: %s / %s)", async (business, lang, first, text, reply) => {
-    const { guestSessionId: id } = await db.createSession(business);
+    const { guestSessionId: id } = await customerOf(business);
     for (const m of [first, text]) await handleCustomerMessage(id, m, lang);
     expect(lastAi((await db.getSnapshot(id)) as Snapshot).body).toContain(reply);
   });
