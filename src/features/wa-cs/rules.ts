@@ -393,7 +393,10 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const id = lang === "id";
   const { business } = ctx;
   const details = input.visit;
-  const askedForVisit = ASKED_FOR_VISIT.test(input.lastReply ?? "");
+  // The open question of a booking. It is repeated after an answer to something else, so the booking is not lost.
+  const pending = input.lastReply?.split("\n").find((l) => ASKED_FOR_VISIT.test(l) || CONFIRM_NAME.test(l) || l.toLowerCase().includes(ASK_NAME[lang].toLowerCase())) ?? null;
+  const lastReply = pending ?? input.lastReply;
+  const askedForVisit = ASKED_FOR_VISIT.test(lastReply ?? "");
   // An address or a number and nothing else is a yes to the booking that was read out with the question.
   const unreadablePhone = askedForVisit && !input.knownPhone && !details.phone && /(?:\d[\s-]?){6,}/.test(details.rest);
   const answersVisit = askedForVisit && (details.address !== null || details.phone !== null || details.streetOnly || unreadablePhone);
@@ -411,21 +414,21 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     const hint = playbook.serviceHints?.find((h) => h.pattern.test(message));
     return services.find((s) => s.id === hint?.serviceId) ?? findService(message, services);
   };
-  const answersTime = /(which one|pilih (jam|yang)|what name should i put|atas nama|under the name ")/i.test(input.lastReply ?? "");
+  const answersTime = /(which one|pilih (jam|yang)|what name should i put|atas nama|under the name ")/i.test(lastReply ?? "");
   const aboutService = (clause: string) => serviceIn(clause) !== null;
   const { wanted, refused, unsure } = readTimes(clauses(text, aboutService), text, answersTime);
   const wantedTime = !unsure && wanted.length === 1 ? wanted[0]! : null;
   const namesTime = wanted.length + refused.length > 0;
   const article = (topic: Topic) => articleBody(playbook.articles[topic]);
 
-  const need = handoffNeed(withoutContact(input.text, details, input.lastReply), business.id) ?? (has(text, INTENT.change) ? "human_request" : null);
+  const need = handoffNeed(withoutContact(input.text, details, lastReply), business.id) ?? (has(text, INTENT.change) ? "human_request" : null);
   if (need) {
     await executeTool("request_human_handoff", { reason: handoffReason(need, text, lang, business.id).slice(0, 200) }, ctx);
     return has(text, INTENT.change) ? `${article("change")} ${handoffReply(need, text, lang, business.id)}` : handoffReply(need, text, lang, business.id);
   }
 
-  const readBack = input.lastReply?.match(CONFIRM_NAME)?.[1] ?? null;
-  const askedForName = readBack !== null || Boolean(input.lastReply?.toLowerCase().includes(ASK_NAME[lang].toLowerCase()));
+  const readBack = lastReply?.match(CONFIRM_NAME)?.[1] ?? null;
+  const askedForName = readBack !== null || Boolean(lastReply?.toLowerCase().includes(ASK_NAME[lang].toLowerCase()));
   // A booking committed by a parallel message can push this one out of openMessages.
   const newestFirst = [text, ...input.openMessages.map((m) => readVisitDetails(straightQuotes(m), business).rest).reverse()];
   const pick = <T>(fn: (s: string) => T | null): T | null => {
@@ -442,7 +445,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const asksBooking = (m: string) => has(m, INTENT.booking) || Boolean(playbook.extraBooking?.test(m));
   const isQuestion = has(priceText, INTENT.price) || has(text, INTENT.hours) || has(text, INTENT.address) || has(text, INTENT.payment) || playbook.extraQuestions.some((q) => q.pattern.test(text));
   const bookingNow = asksBooking(text) || (!isQuestion && (!PAST.test(text) || /\b(tomorrow|besok|lusa)\b/i.test(text)) && serviceIn(text) !== null && parseDate(text, today) !== null) || (has(text, INTENT.slots) && !asksPrice);
-  const bookingOpen = BOOKING_QUESTION.test(input.lastReply ?? "") || input.openMessages.some((m) => asksBooking(m) || has(m, INTENT.slots));
+  const bookingOpen = BOOKING_QUESTION.test(lastReply ?? "") || input.openMessages.some((m) => asksBooking(m) || has(m, INTENT.slots));
   const saysYes = YES.test(text) && !NOT_YET.test(text);
   const answersBooking = askedForName || saysYes || namesTime || parseDate(text, today) !== null || serviceIn(text) !== null;
 
@@ -458,6 +461,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   if (askedForName && !clearName && (NOT_YET.test(text) || (!answered && (has(text, INTENT.thanks) || (/^\s*(no|nope)\b/i.test(text) && !namesTime && !/\bnam[ae]/i.test(text))))))
     return id ? "Baik kak, belum ada yang dibooking ya. Kabari saja kalau sudah siap." : "No worries, nothing is booked yet. Just message us when you're ready.";
 
+  if (pending && asksIfBot(text) && !bookingNow && !namesTime) return `${copy.disclosure}\n${pending}`;
   if (bookingNow || (bookingOpen && answersBooking && !isQuestion)) {
     return bookingFlow();
   }
@@ -487,8 +491,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   }
   if (parts.length > 0) {
     const greet = has(text, INTENT.greeting) ? (id ? "Halo kak! " : "Hello! ") : "";
-    if (has(priceText, INTENT.price)) parts.push(copy.offerSchedule);
-    return `${greet}${parts.join(parts.some((p) => p.includes("\n")) ? "\n\n" : " ")}`;
+    if (!pending && has(priceText, INTENT.price)) parts.push(copy.offerSchedule);
+    return `${greet}${parts.join(parts.some((p) => p.includes("\n")) ? "\n\n" : " ")}${pending ? `\n\n${pending}` : ""}`;
   }
 
   if (asksIfBot(text)) return copy.disclosure;
@@ -500,7 +504,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
       ? `${name(service)} harganya ${money(service.price)} kak. ${service.noteId} Mau booking untuk hari apa?`
       : `${name(service)} is ${money(service.price)}. ${service.noteEn} Which day would you like to book?`;
   }
-  return has(text, INTENT.greeting) ? copy.welcome : copy.notUnderstood;
+  return has(text, INTENT.greeting) ? copy.welcome : pending ? `${copy.notUnderstood}\n${pending}` : copy.notUnderstood;
 
   /** What is still missing before a plumber can be sent, or null. */
   function askForVisit(service: Service, when: string, customer: string): string | null {
@@ -523,7 +527,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     const date = asked === "another" ? null : asked;
     // A time or part of the day only counts from the message that also set or followed the date.
     // The question about the name states the time. An older message may hold one the customer has since refused.
-    const time = wantedTime ?? (askedForName && !namesTime ? parseTime(input.lastReply ?? "") : null);
+    const time = wantedTime ?? (askedForName && !namesTime ? parseTime(lastReply ?? "") : null);
     const period = time || namesTime ? null : pick((m) => parsePeriod(withoutNo(clauses(m, aboutService))));
     const customer = askedForName ? clearName : (pick((m) => parseName(m, false, lang)) ?? input.knownName);
 
@@ -575,8 +579,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
       if (free.includes(time) && inPeriod(time, period)) {
         ctx.offer = null;
         if (visitQuestion) return visitQuestion;
-        const place = input.knownAddress ? `, at ${input.knownAddress}` : "";
-        const toConfirm = customer ?? answered ?? (wantedTime || askedForVisit ? readBack : null);
+        const place = input.knownAddress ? `, at ${input.knownAddress}${input.knownPhone ? `, phone ${input.knownPhone}` : ""}` : "";
+        const toConfirm = customer ?? answered ?? (wantedTime || askedForVisit || details.address || details.phone ? readBack : null);
         if (toConfirm)
           return id
             ? `Saya cek dulu ya kak: ${name(service)}, ${day} jam ${clock(time)}, atas nama "${toConfirm}"? Balas "ya" untuk booking, atau kirim nama yang benar.`

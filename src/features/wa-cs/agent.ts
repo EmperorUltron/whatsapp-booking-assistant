@@ -21,6 +21,8 @@ export interface AgentDeps {
 export type TurnOutcome = Pick<db.TurnRecord, "id" | "mode" | "provider" | "model" | "guard" | "llmInvoked" | "latencyMs" | "tokensIn" | "tokensOut">;
 
 const HISTORY_MESSAGES = 12;
+/** "Actually the address is ...", right after a booking. */
+const CORRECTION = /\b(?:address|actually|wrong|sorry|correction|meant|change|should be|instead)\b/i;
 
 /**
  * One customer turn:
@@ -117,7 +119,10 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
 
   // Safety net: complaints and "I want a human" always reach a person.
   const calledTool = ctx.events.some((e) => e.tool === "request_human_handoff" && e.ok);
-  const need = handoffNeed(withoutContact(text, visit, lastReply), business.id);
+  // Nobody but a person can change a booking, and the plumber would drive to the old address.
+  const booked = visit.address && !ctx.booked && CORRECTION.test(text) ? (await db.getBookings(guestSessionId)).bookings : [];
+  const moved = booked.length > 0 && booked.every((b) => b.address !== visit.address) && (await db.openCustomerMessages(guestSessionId)).length === 1;
+  const need = handoffNeed(withoutContact(text, visit, lastReply), business.id) ?? (moved ? "human_request" : null);
   if (need) {
     if (!calledTool) {
       await db.transitionConversation(guestSessionId, "request_handoff", handoffReason(need, text, lang, business.id));
@@ -131,9 +136,9 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
   if (asksIfBot(text)) reply = withDisclosure(reply, copy.disclosure);
 
   // A committed booking must always reach the customer with its code.
-  const booked = ctx.events.findLast((e) => e.tool === "create_booking" && e.ok)?.result as { booking_code?: string } | undefined;
-  if (booked?.booking_code && !reply.includes(booked.booking_code)) {
-    reply += `\n${lang === "id" ? "Kode booking" : "Booking code"}: ${booked.booking_code}`;
+  const committed = ctx.events.findLast((e) => e.tool === "create_booking" && e.ok)?.result as { booking_code?: string } | undefined;
+  if (committed?.booking_code && !reply.includes(committed.booking_code)) {
+    reply += `\n${lang === "id" ? "Kode booking" : "Booking code"}: ${committed.booking_code}`;
   }
 
   const posted = await db.insertAiReply(guestSessionId, reply, slotButtons(ctx, lead.name ?? (await db.getLead(guestSessionId)).name));

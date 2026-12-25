@@ -89,7 +89,7 @@ src/features/wa-cs/       all domain logic for this demo
   ui/                     split-screen interface, ID/EN texts
 src/app/api/wa/           session, messages, send, bookings, reset, admin/*, link, webhook
 seed/wa-cs/               fictional services and articles, one folder per added business
-tests/                    721 tests against a real Postgres
+tests/                    761 tests against a real Postgres
 ```
 
 ## OWASP Top 10 for LLM Applications (2026)
@@ -162,7 +162,7 @@ Not covered: images and voice notes (answered with "text only"), message templat
 
 - **Live model checked by hand, not benchmarked.** On 2026-12-22, 10 messages went through the agent on the live site: prices, booking, a full slot, haggling, a medical complaint and English questions. Gemini answered 9 of them correctly in about 3 to 15 seconds; the other hit a Gemini 503 and was answered by the rule-based agent. The retry was added after that. A client build needs a proper question set.
 - **The Sydney example was checked by hand too.** On 2026-12-26, 20 messages went through the live site, most of them to the plumber: replies took 2 to 10 seconds, and 5 of them came from the second Gemini model because the free quota of the first was used up. That check found bookings without an address, a dodged "are you a bot?" and gaps in the reply check, all fixed since. The fixes are covered by tests with scripted model replies.
-- **The reply check reads wording, not meaning.** It catches the forms in `guard.ts`. A price two sentences away from the service it is about, or "booked for tomorrow" when the booking is on Friday, still passes.
+- **The reply check reads wording, not meaning.** It catches the forms in `guard.ts`. A wrong price for a service that is not named in full ("that drain is $165"), or "booked for tomorrow" when the booking is on Friday, still passes.
 - **WhatsApp is not every Australian's first choice.** In 2025, 43% of adults in metropolitan areas and 25% in regional areas used it for messages, while 96% of adults used SMS ([ACMA](https://www.acma.gov.au/sites/default/files/2026-02/How%20we%20communicate%20-%20Executive%20summary%20and%20key%20findings.pdf)). The agent does not depend on the channel; an SMS or website chat transport would replace `whatsapp.ts`.
 - **No admin login.** Each visitor plays both customer and admin in their own sandbox. A client build must have staff accounts and roles.
 - **Polling, not websockets.** Updates arrive within about 2 seconds while the page is active and slow down when idle, which keeps serverless and database use low.
