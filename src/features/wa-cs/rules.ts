@@ -188,7 +188,7 @@ const INTENT = {
   hours: /^\s*hours\b|\b(jam (buka|berapa|operasional)|buka|tutup|open|close|(opening|business|trading|your|what) hours|(opening|closing) times?)\b/i,
   address: /\b(alamat|lokasi|di ?mana|address|location|where|parkir|parking)\b/i,
   payment: /\b(bayar|pembayaran|qris|transfer|debit|cash|pay|payment)\b/i,
-  change: /\b(batal\w*|cancel\w*|reschedul\w*|ubah jadwal|ganti jadwal|pindah jadwal|pindah jam)\b/i,
+  change: /\b(batal\w*|cancel\w*|reschedul\w*|ubah jadwal|ganti jadwal|pindah jadwal|pindah jam|wrong (?:address|suburb|number)|(?:address|suburb|number) (?:is|was) wrong)\b/i,
   discount: /\b(diskon|discount|promo|potongan|nego|gratis)\b/i,
   thanks: /\b(makasih|terima ?kasih|thanks|thank you|cheers|ta)\b/i,
   greeting: /^\s*(halo|hai|hi|hello|hey|g'?day|pagi|siang|sore|malam|permisi|assalam\w*|selamat)\b/i,

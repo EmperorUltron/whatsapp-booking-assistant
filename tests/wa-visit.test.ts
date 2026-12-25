@@ -86,10 +86,15 @@ describe("reading an address and a number", () => {
     ["12 Smith St Newtown, 2 min walk from the station, 0491 570 006", [], "12 Smith St, Newtown", "0491 570 006"],
     ["12 Smith St Newtown, 0491 570 006. Can you fix 2 taps the same day?", [], "12 Smith St, Newtown", "0491 570 006"],
     ["King Street, Newtown", [], null, null],
+    ["12 Bathurst Street, Newtown", [], "12 Bathurst Street, Newtown", null],
+    ["12 Smith St, Newtown. It's 2 hr street parking. 0491 570 006", [], "12 Smith St, Newtown", "0491 570 006"],
+    ["12 Smith Place in Newtown", [], "12 Smith Place, Newtown", null],
+    ["(020) 7946 0958", [], null, null],
+    ["+62 (21) 7946 0958", [], null, null],
     ["Leaking tap on 28 December at 11am please", [], null, null],
   ])("as an answer: %s after %j", (text, earlier, address, phone) => expect(readVisitAnswer(text, asked, earlier, plumber)).toMatchObject({ address, phone }));
 
-  it.each(["Book 2 taps in Newtown tomorrow at 7", "Leaking tap on 28 December at 11am please", "tomorrow at 7 my place is Paperbark Lane", "It is $165 for 1 tap, right?", "Can you come at 7 to Newtown?", "Leaking tap in my 2 bedroom terrace in Newtown", "so it's $165 the whole job?", "I have 2 taps close together"])("no address in: %s", (t) =>
+  it.each(["Book 2 taps in Newtown tomorrow at 7", "Leaking tap on 28 December at 11am please", "tomorrow at 7 my place is Paperbark Lane", "It is $165 for 1 tap, right?", "Can you come at 7 to Newtown?", "Leaking tap in my 2 bedroom terrace in Newtown", "so it's $165 the whole job?", "I have 2 taps close together", "My 80 year old mum's place in Newtown has a leaking tap", "Leaking tap in our 100 year old terrace in Newtown, can someone come tomorrow?", "2 bdrm terrace in Newtown", "4 person terrace in Newtown", "our 1900s brick terrace in Newtown", "3 lovely little terrace in Newtown"])("no address in: %s", (t) =>
     expect(readVisitDetails(t, plumber)).toMatchObject({ address: null, phone: null, streetOnly: false, rest: t }));
 
   it("the clinic reads neither, and its tools have no field for them", async () => {
@@ -232,16 +237,16 @@ describe("no plumber is booked without an address and a number", () => {
     expect(lastAi(await snap(id)).body).toContain("at 16 Smith St, Newtown, phone 0491 570 006? Reply yes");
   });
 
-  it("a new address after the booking goes to a person", async () => {
+  it.each(["actually the address is 14 Smith St Newtown", "oops 14 Smith St Newtown", "sorry, my number is 0491 570 156"])("a correction after the booking goes to a person: %s", async (text) => {
     for (const llm of [undefined, says("All good, I've noted that.")]) {
       const id = await newCustomer();
       for (const m of ["Leaking tap tomorrow", "1pm", "Dave Smith", "12 Smith St Newtown, 0491 570 006"]) await handleCustomerMessage(id, m, "en");
-      await handleCustomerMessage(id, "actually the address is 14 Smith St Newtown", "en", { llm });
+      await handleCustomerMessage(id, text, "en", { llm });
       expect((await snap(id)).conversation.status).toBe("handoff_requested");
     }
   });
 
-  it.each(["Can someone call me on 0491 570 006 about a booking?", "Please call me on 0491 570 006 about my booking", "call me on 0491 570 006", "Please call me", "can someone call me back today"])("but this is: %s", async (text) => {
+  it.each(["Can someone call me on 0491 570 006 to book a tap tomorrow?", "Please call me on 0491 570 006 tomorrow to book a time", "Can someone call me on 0491 570 006 about a booking?", "Please call me on 0491 570 006 about my booking", "call me on 0491 570 006", "Please call me", "can someone call me back today"])("but this is: %s", async (text) => {
     const id = await newCustomer();
     await handleCustomerMessage(id, text, "en");
     expect((await snap(id)).conversation.status).toBe("handoff_requested");
@@ -341,7 +346,7 @@ describe("the reply check, with one booking already made", () => {
 
   it.each([
     "Your Blocked Drain Clearing is booked for Tuesday at 1:00 pm.", "I've booked your Leaking Tap Repair.", "Your appointment is confirmed for Wednesday at 9:00 am.", "You're booked in for 9:00 am.", "I've also booked that for you!", "Your booking is confirmed for Friday, pay after the job.",
-    "Your Toilet Repair is booked for 30 December at 1:00 pm.", "You're booked in for 31 December.", "Your blocked drain is booked for Tuesday.", "I've also scheduled the drain for 3:00 pm.", "You're booked in, 3-5 pm on Tuesday.",
+    "Your Toilet Repair is booked for 30 December at 1:00 pm.", "You're booked in for 31 December.", "Your blocked drain is booked for Tuesday.", "I've also scheduled the drain for 3:00 pm.", "Just booked it for Friday and you're all set!", "You're booked in, 3-5 pm on Tuesday.",
   ])("a second booking that does not exist: %s", async (t) => expect(await check(t)).toBe("unbacked_booking_claim"));
   it.each(["All booked in for you, Sam!", "Your Toilet Repair is booked for 1:00 pm.", "Your booking is confirmed and you can pay after the job."])("nothing booked at all: %s", async (t) => expect(await check(t, [])).toBe("unbacked_booking_claim"));
   it.each([
@@ -354,6 +359,9 @@ describe("the reply check, with one booking already made", () => {
     "1:00 pm is free, Sam. To get you booked in, I just need your street address and phone number.", "Let's get you booked in! What's your address and phone number?", "I'll get you booked in for 9:00 am.", "Happy to get that booked in for you.",
     "Send me your name, address and phone number and you're all set.", "I need your address so your booking can be confirmed.", "Once I have your address we'll have you booked in.",
     "Just need your street address and mobile number and you're booked in!", "All I need is your address and phone number and you're all set.", "I just need your address and phone number before you're booked in.",
+    "Almost there! I just need your address and phone number, then you're all set.", "What's your street address and phone number? Then you're all set.", "Thanks Sam! Just your street address and phone number and you're all set.", "Last thing: your street address and phone number, and you're booked in.",
+    "Your street address and phone number, please, and you're all set.", "Last step: send me your street address and you're booked in.",
+    "You're nearly booked in! I just need your address and phone number.", "You're almost booked in, Sam. What's your street address and phone number?", "I need an address and phone number before your booking is confirmed.",
   ])("a promise is not a claim: %s", async (t) => expect(await check(t, [])).toBeNull());
   it("the clinic's \"come 10 minutes early\" is not another time", async () => {
     const facts = { currency: "IDR" as const, services: await db.listServices("klinik"), articles: await db.listArticles("klinik"), bookings: [{ ...toilet, code: "KSP-AAAAAA", serviceId: "scaling-gigi", time: "10:00" }], bookedNow: true };
@@ -368,7 +376,7 @@ describe("the reply check, with one booking already made", () => {
   it.each([
     "Blocked Drain Clearing is $289.", "Leaking Tap Repair is $165 and Blocked Drain Clearing is $289.", "It's $165 for a Leaking Tap Repair and $289 for Blocked Drain Clearing.", "Replacing a system is not covered by the Hot Water System Service, but a call-out is $99.",
     "Call-Out and Quote is $99.", "Leaking Tap Repair, washers included, is $165.", "It's $165 per tap.", "Toilet Repair is $229 while a blocked toilet is $289.", "A Leaking Tap Repair is $165 (blocked drains are $289).", "Leaking Tap Repair: $165 / blocked drain: $289",
-    "Unblocking a toilet is $289, GST included.", "Toilet blockages are $289.", "Leaking Tap Repair is $165. There's no separate call-out fee, the price is $165 all up.", "A plumber can come and look at your toilet for $99.", "For a new hot water system, it's $99 for a plumber to visit and price it.",
+    "Unblocking a toilet is $289, GST included.", "Toilet Repair is $229. If it's blocked, it's $289.", "A Toilet Repair is $229 if it keeps running or won't flush. If it's blocked, it's $289 to clear it.", "Toilet blockages are $289.", "Leaking Tap Repair is $165. There's no separate call-out fee, the price is $165 all up.", "A plumber can come and look at your toilet for $99.", "For a new hot water system, it's $99 for a plumber to visit and price it.",
     "A Blocked Drain Clearing is $289. If you're not sure what's wrong, a plumber can come and look for $99.",
   ])("the right price: %s", async (t) => expect(await check(t)).toBeNull());
 

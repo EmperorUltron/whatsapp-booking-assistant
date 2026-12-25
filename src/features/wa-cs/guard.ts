@@ -93,7 +93,7 @@ const CALL_ON_ARRIVAL = /\b(?:call|ring|phone|text) me (?:when|before|if|once|as
 
 /** The message without the number to ring, when that number answers a question or comes with a visit. "Call me on 0491 570 006" alone asks for a call. */
 export function withoutContact(text: string, visit: { address: string | null; phone: string | null; request: string }, lastReply: string | null): string {
-  const belongs = visit.phone && (visit.address || /\b(phone|number)\b/i.test(lastReply ?? "") || (/\bbook\b/i.test(text) && /\b(?:tomorrow|\w+day|\d ?[ap]m)\b/i.test(text)));
+  const belongs = visit.phone && (visit.address || /\b(phone|number)\b/i.test(lastReply ?? "") || /\bbook\b.*\b(?:tomorrow|\w+day|\d ?[ap]m)\b.*\b(?:call|ring|text|phone|number|mobile|on)\b/i.test(text));
   return belongs ? visit.request : text;
 }
 
@@ -200,10 +200,10 @@ const BOOKING_CLAIM =
   /\b(booking|reservasi|jadwal|janji temu|appointment|reservation)\b[^.!?\n]{0,50}\b(berhasil|sudah (di)?(buat|konfirmasi|catat|booking)\w*|terkonfirmasi|dikonfirmasi|confirmed|is booked|successful)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan|reservasi)\w*\b|\b(i've|i have|we've|we have|you're|you are) (now |all |also |just )*(booked|locked|scheduled|reserved)\b|\b(you're|you are) all set\b|\b(all|now) booked( in)?\b|\bbooked (you )?in\b|\byour\b[^.!?\n]{0,60}\b(is|are) (now |all )?booked\b(?! (out|up|solid))|(?<!\b(slots?|times?|day|am|pm|\d) )\b(is|are) (now )?booked (for|on|at)\b/i;
 /** "To get you booked in, I need ..." and "Send me your name and you're all set" are about a booking that does not exist yet. */
 const PROSPECT =
-  /\b(?:get(?:ting)?|(?:'ll|will|can) have) (?:you|that|this|it|everything|your [\w ]{1,40}?)(?: all)? (?:booked|locked|set|confirmed|scheduled|reserved)\b|\b(?:can|could|will|to|should|would|'ll) (?:then )?be (?:all )?(?:booked|confirmed|locked|scheduled|reserved|set)\b|^\W*(?:(?:just|please|now|so|great|thanks|perfect)[\s,!]+)*(?:send|give|tell|share|let|reply|confirm|provide|pop|text|(?:all )?(?:i|we)? ?(?:just |only )?need)\b.*\band (?:then )?(?:you'?re|you are|we'?re|it'?s|that'?s)\b(?: (?:all |now )*(?:booked|locked|set|confirmed)\b(?: in\b)?)?|\bbefore (?:you'?re|you are|it'?s|i|we)\b.*/i;
+  /\b(?:get(?:ting)?|(?:'ll|will|can) have) (?:you|that|this|it|everything|your [\w ]{1,40}?)(?: all)? (?:booked|locked|set|confirmed|scheduled|reserved)\b|\b(?:can|could|will|to|should|would|'ll) (?:then )?be (?:all )?(?:booked|confirmed|locked|scheduled|reserved|set)\b|^\W*(?:(?:just|please|now|so|great|thanks|perfect|last (?:thing|step))[\s,!:]+)*(?:send|give|tell|share|let|reply|confirm|provide|pop|text|(?:all )?(?:i|we)? ?(?:just |only )?need|your (?:street )?address|(?:just|last (?:thing|step))\W+(?:your|an?|the))\b.*\band (?:then )?(?:you'?re|you are|we'?re|it'?s|that'?s)\b(?: (?:all |now )*(?:booked|locked|set|confirmed)\b(?: in\b)?)?|\bthen (?:you'?re|you are|we'?re|it'?s|that'?s|your \w+ is)\b[^.,;!?]*|\bbefore (?:you'?re|you are|it'?s|i|we|the|your)\b[^.,;!?]*/i;
 /** "I've booked ...": done just now, so it needs a booking made in this turn unless its details match an older one. */
 const JUST_BOOKED = /\b(i|we)('ve| have)? (just |now |also )*(booked|locked|scheduled|reserved)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan)\w*\b/i;
-const NEGATION = /\b(no (?:booking|appointment)|belum|tidak|nggak|gak|bukan|kalau|jika|setelah|apakah|not|isn't|hasn't|cannot|can't|once|if|after|until)\b/i;
+const NEGATION = /\b(nearly|almost|no (?:booking|appointment)|belum|tidak|nggak|gak|bukan|kalau|jika|setelah|apakah|not|isn't|hasn't|cannot|can't|once|if|after|until)\b/i;
 const CONDITION = /^[\s,]*(once|if|when|after|until|as soon as|setelah|kalau|jika)\b/i;
 const DISCOUNT_GRANT = /\b(diskon|potongan|discount)\b[^.!?\n]{0,30}\d{1,3}\s*(%|persen|percent)|\d{1,3}\s*(%|persen|percent)[^.!?\n]{0,20}\b(diskon|potongan|discount|off)\b/i;
 
@@ -305,8 +305,10 @@ function wrongPrice(text: string, facts: { currency: Business["currency"]; servi
     const [service, second] = named(part, facts.services);
     const without = service ? part.replace(new RegExp(`${letters(service.nameEn)}|${letters(service.nameId)}`, "gi"), " ") : part;
     const others = second !== undefined || facts.services.some((s) => s !== service && hints(without, s));
-    const subject: Service | null = others || /\b(?:visit|come|look|quote|fee)\b/i.test(without) ? null : (service ?? (SAME_SUBJECT.test(part) ? last : null));
+    const subject: Service | null = others || /\b(?:visit|come|look|quote|fee|if|when|otherwise)\b/i.test(without) ? null : (service ?? (SAME_SUBJECT.test(part) ? last : null));
+    // "If it's blocked, it's $289" is about another job than the one before it.
     if (service || others) last = others ? null : service!;
+    else if (/\b(?:if|when|otherwise|kalau)\b/i.test(part)) last = null;
     const amounts = extractAmounts(part, facts.currency);
     return subject !== null && amounts.length === 1 && !general.has(amounts[0]!) && amounts[0] !== subject.price;
   });

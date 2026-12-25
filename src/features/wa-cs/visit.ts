@@ -10,8 +10,8 @@ const STREET_TYPE = "(?:st|street|rd|road|ave?|avenue|dr|drive|ln|lane|pl|place|
 const NOT_STREET = "(?:am|pm|at|on|in|to|by|and|or|for|from|my|the|our|is|are|please|under|near|before|after|with|o'?clock|(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today|days?|hours?|minutes?|not|no|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?!\\s+(?:st|street|rd|road|ave|avenue|lane)\\b))";
 const UNIT = String.raw`(?:(?:unit|u|flat|apt|apartment|shop|level|lot|suite|villa)\.?\s*\w{1,4}[\s,/]+)?`;
 /** "2 storey terrace", "2 min walk", "2 taps close together": a count, not a house number. */
-const COUNTED = "(?:store?ys?|stories|bed(?:s|rooms?)?|br|bath\\w*|min(?:s|utes?)?|k?ms?|met(?:re|er)s?|cars?|people|levels?|rooms?|times?|kids|dogs|leaking|leaky|dripping|blocked|clogged|burst|broken|separate|other|more|taps?|toilets?|drains?|sinks?|showers?|pipes?|basins?)";
-const HOUSE = String.raw`(?<![\d/:.$])\d{1,5}[a-z]?(?:\s?[/-]\s?\d{1,5}[a-z]?)?(?!,?\s+${COUNTED}\b)`;
+const COUNTED = "(?:store?ys?|stories|double|single|years?|yrs?|persons?|bed(?:s|ders?|rooms?)?|bdrms?|br|bath(?:s|rooms?)?|min(?:s|utes?)?|h(?:ou)?rs?|k?ms?|met(?:re|er)s?|cars?|people|levels?|rooms?|times?|kids|dogs|leaking|leaky|dripping|blocked|clogged|burst|broken|separate|other|more|taps?|toilets?|drains?|sinks?|showers?|pipes?|basins?)";
+const HOUSE = String.raw`(?<![\d/:.$])(?!\d+s\b)\d{1,5}[a-z]?(?:\s?[/-]\s?\d{1,5}[a-z]?)?(?!,?\s+${COUNTED}\b)`;
 const STREET = new RegExp(String.raw`\b${UNIT}${HOUSE},?\s+(?:(?:the|(?!${NOT_STREET}\b)[a-z][a-z'’.-]*)\s+){0,3}?(?:(?!${NOT_STREET}\b)[a-z][a-z'’.-]*\s+${STREET_TYPE}|the\s+${STREET_TYPE}|broadway)\b\.?`, "i");
 const STATE_AND_POSTCODE = String.raw`(?:[\s,]+sydney)?(?:[\s,]+(?:nsw|new south wales))?(?:[\s,]+2\d{3}\b)?(?:[\s,]+australia)?`;
 const ADDRESS_LEAD = String.raw`(?:\band\s+)?(?:(?:(?:my|the|our)\s+)?address(?:\s+is|'s)?\s*:?\s*|(?:it'?s|it is|i'?m|i am|we'?re|we are|come to|live)\s+(?:at\s+)?|\bat\s+)?`;
@@ -75,13 +75,15 @@ export function readVisitDetails(message: string, business: Business): VisitDeta
     const after = rest.slice(m.index + m[0].length);
     const ends = STREET_ENDS.test(after);
     // "12 High St, Penrith" names its own suburb; "I'm in Newtown, 12 High St" names it just before the street.
+    // "my 80 year old mum's place in Newtown" is a home, not "Mum's Place".
+    const home = /\b(?:place|terrace|court|square|row|gardens|way|close)$/.test(m[0]) && /^\s+in\b/i.test(after);
     const near = after.match(new RegExp(`^[\\s,]*(?:in\\s+)?${suburb}`, "i"))?.[1];
     const lead = ends && !/\bnot\b|n't\b|\bonly\b/i.test(before) ? before.match(new RegExp(`(?:^|\\bin\\s+)${suburb}[\\s,.:]*$`, "i"))?.[1] : undefined;
     const found = near ?? lead;
-    return { street: m[0], near, bare: ends && !found, turnedDown: /\bnot\s+(?:at\s+)?$/i.test(before), address: found ? servedAddress(`${m[0]}, ${found}`, suburbs) : null };
+    return { street: m[0], near, bare: ends && !found, home, turnedDown: /\bnot\s+(?:at\s+)?$/i.test(before), address: found ? servedAddress(`${m[0]}, ${found}`, suburbs) : null };
   });
   // A later street without a place ("it's near 5 Smith St") does not replace a full address.
-  const wanted = places.filter((p) => !p.turnedDown);
+  const wanted = places.filter((p) => !p.turnedDown && !p.home);
   const place = wanted.findLast((p) => p.address || !p.bare) ?? wanted.at(-1);
   if (!place) return { address: null, phone, streetOnly: false, street: null, rest, request: rest };
   if (!place.address) return { address: null, phone, streetOnly: true, street: place.bare ? place.street : null, rest, request: rest };
@@ -104,7 +106,7 @@ export function readVisitAnswer(text: string, lastReply: string | null, earlier:
   const bareSuburb = (t: string) => t.replace(ANSWER_END, "").replace(ANSWER_LEAD, "").match(new RegExp(`^${servedSuburb(suburbs)}$`, "i"))?.[1];
   if (!d.phone && /\b(?:phone|number)\b/i.test(lastReply)) {
     // How people in Sydney write a landline. The confirmation repeats it with the area code.
-    const local = d.rest.match(/(?<!\d[\s-]?|[$/+])[2-9]\d{3}[\s-]?\d{4}(?![\s-]?\d|\/)/)?.[0];
+    const local = d.rest.match(/(?<!\d\)?[\s-]?|[$/+])[2-9]\d{3}[\s-]?\d{4}(?![\s-]?\d|\/)/)?.[0];
     if (local) {
       d.phone = normalisePhone(`02${local}`);
       d.rest = d.rest.replace(local, " ");
