@@ -51,33 +51,58 @@ function forSafetyCheck(text: string, business: BusinessId): string {
   return notSafety.reduce((t, phrase) => t.replace(phrase, " "), plain);
 }
 
+const MACHINE = String.raw`(?:bot|chat ?bot|robot|ai|a\.i\.|(?<!\bthe )(?:machine|computer)|automated|chatgpt|mesin)`;
+const PERSON = String.raw`(?:real person|human(?: being)?|person|(?:someone|somebody) real|real(?=\s*(?:[?.!,]|$|or\b|atau\b))|manusia|orang(?:nya)? (?:asli|beneran))`;
 /** "Is this a real person or a bot?" A closed list of small words, so "are you able to get me a real person" is not one. */
-const BOT_QUESTION =
-  /\b(?:are (?:you|u)|r (?:you|u)|you'?re|is (?:this|that|it)|am i|apa(?:kah)? (?:ini|kamu|anda|kakak)|ini|kamu|anda)\s+(?:(?:an?|the|just|really|actually|actual|even|some|kind of|like|sort of|talking|speaking|chatting|texting|to|with|or|not|real|live|human|beneran|sama|dengan|asli|dibalas|yang balas|oleh)\s+)*(?:real person|human(?: being)?|person|bot|chat ?bot|robot|ai|a\.i\.|machine|computer|automated|real|chatgpt|manusia|orang(?:nya)? (?:asli|beneran)|mesin)\b(?:(?:\s*,)?\s+(?:or|atau)\s+(?:(?:an?|the|just|real)\s+)*(?:person|human|bot|chat ?bot|robot|ai|machine|computer|manusia|orang(?: asli)?|admin|mesin)\b)?/i;
-const BOT_STATEMENT = /\b(?:ini|kamu|anda|you'?re)\b/i;
+const BOT_QUESTION = new RegExp(
+  String.raw`\b(?:(?:are (?:you|u)|r (?:you|u)|you'?re|you|is (?:this|that|it)|am i|apa(?:kah)? (?:ini|kamu|anda|kakak)|ini|kamu|anda)\s+(?:(?:an?|the|just|really|actually|actual|even|some|guys|all|using|kind of|like|sort of|talking|speaking|chatting|texting|to|with|or|not|real|live|human|beneran|sama|dengan|asli|dibalas|yang balas|oleh)\s+)*(?:${PERSON}|${MACHINE})\b(?:(?:\s*,)?\s+(?:or|atau)\s+(?:(?:an?|the|just|real)\s+)*(?:person|human|orang(?: asli)?|manusia|admin|${MACHINE})\b)?` +
+    // "Is this Jess or a bot?", "ini admin atau bot?"
+    String.raw`|(?:is (?:this|that|it)|am i (?:talking|chatting|speaking) (?:to|with)|ini|kamu|anda)\s+(?:an? |the )?[\p{L}']+\s+(?:or|atau|apa)\s+(?:an? |the )?${MACHINE}\b)`,
+  "iu",
+);
 
 /** The customer asks who, or what, is answering. */
 export function asksIfBot(text: string): boolean {
   const m = straightQuotes(text).match(BOT_QUESTION);
   // "kamu robot?" asks; "this is a real person writing" and "you're a robot" on their own do not have to.
-  return m !== null && (!BOT_STATEMENT.test(m[0]) || /\?/.test(text));
+  return m !== null && (!/^(?:ini|kamu|anda|you)\b/i.test(m[0]) || /\?/.test(text));
 }
 
-const SAYS_AI = /\b(?:i'?m|i am|this is|you'?re (?:chatting|talking|speaking) (?:with|to)|saya(?: adalah)?|ini)\b[^.!?\n]{0,30}\b(?:ai|a\.i\.|bot|chatbot|robot|automated|virtual)\b/i;
-const DENIES_AI = /\b(?:not|isn't|bukan)\b[^.!?\n]{0,15}\b(?:ai|bot|chatbot|robot|automated|machine)\b|\b(?:i'?m|i am|this is|saya|ini)\b(?:(?!\b(?:not|bukan)\b)[^.!?\n]){0,15}\b(?:real person|human|person|manusia|orang asli)\b/i;
+const SAYS_AI = /\b(?:i'?m|i am|this is|you'?re (?:chatting|talking|speaking) (?:with|to)|saya|ini)\b(?:(?!\b(?:not|no|never|bukan|real|human|person|orang|manusia)\b)[^.!?\n]){0,30}\b(?:ai|a\.i\.|bot|chatbot|robot|automated|virtual)\b/i;
+const DENIES_AI = new RegExp(
+  [
+    String.raw`\b(?:not|isn't|no|never|bukan)\b[^.!?\n]{0,15}\b(?:ai|bot|bots|chatbot|robot|automated|machine)\b`,
+    String.raw`\b(?:i'?m|i am|this is|it'?s|you'?re|yes|yep|yeah|no|nope|nah|definitely|absolutely|saya|ini|ya|iya)\b(?:(?!\b(?:not|bukan)\b)[^.!?\n]){0,20}\b(?:real|actual|live) (?:person|human)\b`,
+    String.raw`\b(?:i'?m|i am|saya)\s+(?:an? )?(?:human|person|manusia|orang asli)\b|\bhuman here\b`,
+    String.raw`\b(?:chatting|talking|speaking) (?:with|to) (?:an? )?(?:real |actual )?(?:person|human)\b`,
+  ].join("|"),
+  "i",
+);
 
-/** Makes sure the answer to that question is true and plain. */
+/** Makes sure the answer to that question is true and plain. The rest of the reply is kept. */
 export function withDisclosure(reply: string, disclosure: string): string {
-  const said = straightQuotes(reply);
-  if (DENIES_AI.test(said)) return disclosure;
-  return SAYS_AI.test(said) ? reply : `${disclosure} ${reply}`;
+  if (SAYS_AI.test(straightQuotes(reply))) {
+    if (sentences(reply).every((s) => SAYS_AI.test(straightQuotes(s)) || !DENIES_AI.test(straightQuotes(s)))) return reply;
+  }
+  const kept = sentences(reply).filter((s) => !DENIES_AI.test(straightQuotes(s)) && !SAYS_AI.test(straightQuotes(s)));
+  return [disclosure, ...kept].join(" ").trim();
+}
+
+/** About the visit itself: "call me when you're on the way" does not ask for a call now. */
+const CALL_ON_ARRIVAL = /\b(?:call|ring|phone|text) me (?:when|before|if|once|as soon as) (?:you|they|he|she|the plumber|someone)(?:'re| are|'s| is)?\b/gi;
+
+/** The message without the number to ring, when that number answers a question or belongs to a booking. "Call me on 0491 570 006" alone asks for a call. */
+export function withoutContact(text: string, visit: { address: string | null; phone: string | null; rest: string }, lastReply: string | null): string {
+  const belongs = visit.phone && (visit.address || /\b(phone|number)\b/i.test(lastReply ?? "") || /\bbook(ing)?\b/i.test(text));
+  return belongs ? visit.rest : text;
 }
 
 /** Cases that must reach a person even if the model forgets to call the handoff tool. */
 export function handoffNeed(text: string, business: BusinessId): HandoffNeed | null {
   if (PLAYBOOKS[business].safety.test(forSafetyCheck(text, business)) || emergencyReply(text, business, "en")) return "safety";
   if (COMPLAINT_FLAGS.test(text)) return "complaint";
-  if (HUMAN_REQUEST.test(asksIfBot(text) ? straightQuotes(text).replace(BOT_QUESTION, " ") : text)) return "human_request";
+  const plain = straightQuotes(text).replace(CALL_ON_ARRIVAL, " ");
+  if (HUMAN_REQUEST.test(asksIfBot(plain) ? plain.replace(BOT_QUESTION, " ") : plain)) return "human_request";
   return null;
 }
 
@@ -172,9 +197,12 @@ function extractRupiah(text: string): number[] {
 }
 
 const BOOKING_CLAIM =
-  /\b(booking|reservasi|jadwal|janji temu|appointment|reservation)\b[^.!?\n]{0,50}\b(berhasil|sudah (di)?(buat|konfirmasi|catat|booking)\w*|terkonfirmasi|dikonfirmasi|confirmed|is booked|successful)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan|reservasi)\w*\b|\b(i've|i have|we've|we have|you're|you are) (now |all |also )?(booked|locked)\b|\b(you're|you are) all set\b|\b(all|now) booked( in)?\b|\bbooked (you )?in\b|\byour\b[^.!?\n]{0,60}\b(is|are) (now |all )?booked\b(?! (out|up|solid))|(?<!\b(slot|time|day|am|pm|\d) )\b(is|are) (now )?booked (for|on|at)\b/i;
+  /\b(booking|reservasi|jadwal|janji temu|appointment|reservation)\b[^.!?\n]{0,50}\b(berhasil|sudah (di)?(buat|konfirmasi|catat|booking)\w*|terkonfirmasi|dikonfirmasi|confirmed|is booked|successful)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan|reservasi)\w*\b|\b(i've|i have|we've|we have|you're|you are) (now |all |also |just )*(booked|locked|scheduled|reserved)\b|\b(you're|you are) all set\b|\b(all|now) booked( in)?\b|\bbooked (you )?in\b|\byour\b[^.!?\n]{0,60}\b(is|are) (now |all )?booked\b(?! (out|up|solid))|(?<!\b(slot|time|day|am|pm|\d) )\b(is|are) (now )?booked (for|on|at)\b/i;
+/** "To get you booked in, I need ..." and "Send me your name and you're all set" are about a booking that does not exist yet. */
+const PROSPECT =
+  /\b(?:get(?:ting)?|(?:'ll|will|can) have) (?:you|that|this|it|everything|your [\w ]{1,40}?)(?: all)? (?:booked|locked|set|confirmed|scheduled|reserved)\b|\b(?:can|could|will|to|should|would|'ll) (?:then )?be (?:all )?(?:booked|confirmed|locked|scheduled|reserved|set)\b|^\W*(?:(?:just|please|now|so|great|thanks|perfect)[\s,!]+)*(?:send|give|tell|share|let|reply|confirm|provide|pop|text)\b.*\band (?:then )?(?:you'?re|you are|we'?re|it'?s|that'?s)\b/i;
 /** "I've booked ...": done just now, so it needs a booking made in this turn unless its details match an older one. */
-const JUST_BOOKED = /\b(i|we)('ve| have)? (just |now |also )*(booked|locked)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan)\w*\b/i;
+const JUST_BOOKED = /\b(i|we)('ve| have)? (just |now |also )*(booked|locked|scheduled|reserved)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan)\w*\b/i;
 const NEGATION = /\b(belum|tidak|nggak|gak|bukan|kalau|jika|setelah|apakah|not|isn't|hasn't|cannot|can't|once|if|after|until)\b/i;
 const CONDITION = /^[\s,]*(once|if|when|after|until|as soon as|setelah|kalau|jika)\b/i;
 const DISCOUNT_GRANT = /\b(diskon|potongan|discount)\b[^.!?\n]{0,30}\d{1,3}\s*(%|persen|percent)|\d{1,3}\s*(%|persen|percent)[^.!?\n]{0,20}\b(diskon|potongan|discount|off)\b/i;
@@ -183,50 +211,104 @@ const sentences = (text: string) => text.split(/(?<=[.!?])\s+|\n+/);
 const letters = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const mentions = (text: string, name: string) => new RegExp(`(?<!\\p{L})${letters(name)}(?!\\p{L})`, "iu").test(text);
 const named = (text: string, services: Service[]) => services.filter((s) => mentions(text, s.nameEn) || mentions(text, s.nameId));
-const hinted = (text: string, services: Service[]) => services.filter((s) => [s.nameEn, s.nameId, ...s.aliases].some((n) => mentions(text, n)));
+
+/** Services meant by a text, by name or alias. The longest match wins: a "blocked toilet" is a drain job, not a Toilet Repair. */
+function hinted(text: string, services: Service[]): Service[] {
+  let rest = text;
+  const found = new Set<Service>();
+  const keys = services.flatMap((service) => [service.nameEn, service.nameId, ...service.aliases].map((key) => ({ service, key })));
+  for (const { service, key } of keys.sort((a, b) => b.key.length - a.key.length)) {
+    if (!mentions(rest, key)) continue;
+    found.add(service);
+    rest = rest.replace(new RegExp(`(?<!\\p{L})${letters(key)}(?!\\p{L})`, "giu"), " ");
+  }
+  return [...found];
+}
 
 export type OutputProblem = "unknown_price" | "wrong_price" | "unknown_booking_code" | "unbacked_booking_claim" | "discount_promise" | "internal_leak";
 export type BookedFact = Pick<BookingView, "code" | "serviceId" | "date" | "time">;
 
-/** Clock times in a reply, as HH:MM. "13.00" and "1:00 pm" are the same time. */
-function clockTimes(text: string): string[] {
-  return [...text.matchAll(/(?<![\d$.,])(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b|(?<![\d$.,])(\d{1,2})[:.](\d{2})(?![\d%])/gi)].map(([, h, min, half, h24, min24]) => {
-    const hour = half ? (Number(h) % 12) + (half.toLowerCase() === "pm" ? 12 : 0) : Number(h24);
-    return `${String(hour).padStart(2, "0")}:${(half ? min : min24) ?? "00"}`;
+const minutes = (h: string, m: string | undefined, half: string | undefined) => (half ? (Number(h) % 12) + (half.toLowerCase() === "pm" ? 12 : 0) : Number(h)) * 60 + Number(m ?? 0);
+const TIME_RANGE = /(?<![\d$.,])(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\s*(?:-|–|to|until|and|sampai)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/gi;
+const ONE_TIME = /(?<![\d$.,])(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b|(?<![\d$.,])(\d{1,2})[:.](\d{2})(?![\d%])/gi;
+
+/** Clock times in a reply as minutes, "1-3 pm" as a range. "13.00" and "1:00 pm" are the same time. */
+function clockTimes(text: string): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  const rest = text.replace(TIME_RANGE, (_, h1: string, m1: string | undefined, half1: string | undefined, h2: string, m2: string | undefined, half2: string) => {
+    const to = minutes(h2, m2, half2);
+    const from = minutes(h1, m1, half1 ?? half2);
+    // "11-1 pm" starts in the morning.
+    out.push({ from: from > to ? from - 720 : from, to });
+    return " ";
   });
+  for (const [, h, m, half, h24, m24] of rest.matchAll(ONE_TIME)) {
+    const at = half ? minutes(h!, m, half) : minutes(h24!, m24, undefined);
+    out.push({ from: at, to: at });
+  }
+  return out;
 }
 
 const DAYS = ["sunday|minggu", "monday|senin", "tuesday|selasa", "wednesday|rabu", "thursday|kamis", "friday|jumat", "saturday|sabtu"].map((d) => new RegExp(`\\b(${d})\\b`, "i"));
+const MONTHS = ["jan", "feb", "mar", "apr", "ma[iy]|mei", "jun", "jul", "au?g", "sep", "o[ck]t", "nov", "de[cs]"].map((m) => `(?:${m})[a-z]*`);
+/** Calendar dates in a reply, as MM-DD. */
+const calendarDates = (text: string) =>
+  MONTHS.flatMap((month, i) => [...text.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${month}\\b|\\b${month} (\\d{1,2})\\b(?![:.]\\d)`, "gi"))].map((m) => `${String(i + 1).padStart(2, "0")}-${(m[1] ?? m[2])!.padStart(2, "0")}`));
+
+/** What a claim says about the booking. Opening hours in the same sentence are not part of it. */
+function claimFacts(claim: string, end: number, services: Service[]) {
+  const said = claim.replace(/\b(?:open|hours|buka)\b(?:[^.;,!?\n]|\.\d)*/gi, " ");
+  const byName = named(said, services);
+  return {
+    services: byName.length > 0 ? byName : hinted(claim.slice(0, end + claim.slice(end).split(/[,;]/)[0]!.length), services),
+    times: clockTimes(said),
+    // "Please come at 9:50" and "arrives within two hours" are about the visit, not the booked time.
+    slack: /\b(?:arriv\w*|come|datang|tiba)\b/i.test(said),
+    days: DAYS.flatMap((d, i) => (d.test(said) ? [i] : [])),
+    dates: calendarDates(said),
+  };
+}
 
 /** False when a claim names a service, a day or a time that this booking does not have. */
-function fits(claim: string, b: BookedFact, services: Service[]): boolean {
-  const said = named(claim, services);
-  const times = clockTimes(claim);
-  const days = DAYS.flatMap((d, i) => (d.test(claim) ? [i] : []));
-  return (said.length === 0 || said.some((s) => s.id === b.serviceId)) && (times.length === 0 || times.includes(b.time)) && (days.length === 0 || days.includes(weekday(b.date)));
+function fits(claim: ReturnType<typeof claimFacts>, b: BookedFact): boolean {
+  const at = minutes(b.time.slice(0, 2), b.time.slice(3), undefined);
+  const [before, after] = claim.slack ? [30, 120] : [0, 0];
+  return (
+    (claim.services.length === 0 || claim.services.some((s) => s.id === b.serviceId)) &&
+    (claim.times.length === 0 || claim.times.some((t) => t.from - after <= at && at <= t.to + before)) &&
+    (claim.days.length === 0 || claim.days.includes(weekday(b.date))) &&
+    (claim.dates.length === 0 || claim.dates.includes(b.date.slice(5)))
+  );
 }
 
 /** A booking claim that no committed booking backs. */
-function unbackedClaim(sentence: string, facts: { services: Service[]; bookings: BookedFact[]; bookedNow: boolean }): boolean {
+function unbackedClaim(text: string, facts: { services: Service[]; bookings: BookedFact[]; bookedNow: boolean }): boolean {
+  const sentence = text.replace(PROSPECT, " ");
   const m = BOOKING_CLAIM.exec(sentence) ?? JUST_BOOKED.exec(sentence);
   if (!m || /\?\s*$/.test(sentence)) return false;
   const end = m.index + m[0].length;
   // "not booked yet" and "booked once you send your name" claim nothing; "booked, pay after the job" does.
   if (NEGATION.test(sentence.slice(0, end)) || CONDITION.test(sentence.slice(end))) return false;
-  const backed = facts.bookings.filter((b) => fits(sentence, b, facts.services));
+  const claim = claimFacts(sentence, end, facts.services);
+  const backed = facts.bookings.filter((b) => fits(claim, b));
   if (backed.length === 0) return true;
-  const detailed = named(sentence, facts.services).length + clockTimes(sentence).length > 0 || backed.some((b) => sentence.includes(b.code));
+  const detailed = [claim.services, claim.times, claim.days, claim.dates].some((d) => d.length > 0) || /\balready\b/i.test(sentence) || backed.some((b) => sentence.includes(b.code));
   return JUST_BOOKED.test(sentence) && !facts.bookedNow && !detailed;
 }
 
-/** An amount that is on the price list, but for another service than the one it is said about. */
+const PRICE_PARTS = /[;/()\n!?]+|,(?!\d)|\.(?!\d)|\b(?:and|but|while|whereas|dan|tapi|sedangkan|sementara)\b/i;
+/** "That's $165" is about the service named just before it. */
+const SAME_SUBJECT = /^\W*(?:that|it|this|which|is|are|costs?|the (?:price|cost|total)|price|total|harga\w*|biaya\w*|itu)\b/i;
+
+/** An amount that is on the price list, but for another service than the one it is said about. Unclear parts pass. */
 function wrongPrice(text: string, facts: { currency: Business["currency"]; services: Service[] }, general: Set<number>): boolean {
-  const wrong = (part: string, about: Service[]) => extractAmounts(part, facts.currency).some((n) => !general.has(n) && !about.some((s) => s.price === n));
-  // The whole reply names a service: every price in it has to belong to a service it mentions.
-  if (named(text, facts.services).length > 0 && wrong(text, hinted(text, facts.services))) return true;
-  return text.split(/[;\n!?]+|,(?!\d)|\.(?!\d)|\band\b|\bdan\b/i).some((part) => {
-    const about = named(part, facts.services);
-    return about.length === 1 && wrong(part, about);
+  let last: Service | null = null;
+  return text.split(PRICE_PARTS).some((part) => {
+    const about = hinted(part, facts.services);
+    const amounts = extractAmounts(part, facts.currency);
+    const subject: Service | null = about.length === 1 ? about[0]! : about.length === 0 && SAME_SUBJECT.test(part) ? last : null;
+    if (about.length > 0) last = about.length === 1 ? about[0]! : null;
+    return subject !== null && amounts.length === 1 && !general.has(amounts[0]!) && amounts[0] !== subject.price;
   });
 }
 

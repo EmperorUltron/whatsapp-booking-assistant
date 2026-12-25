@@ -16,14 +16,14 @@
 
 **2026-12-24: without a model, an unclear name is read back before booking.** The rule-based agent cannot tell "Perfect" from "Dave", and a word list never ends. "It's Karen" or "Dave Smith" books at once. Any other reply is read back with the service, day and time, and only a yes or the name alone books it. Without that question, only a plain choice of a time ("11am please") or a complete request with nothing else in it (the text behind a time button) books. The rest is read back, because there is no end to the ways to say "not 7am". For the same reason a time is left out of the next offer only for a few known wordings ("I can't do 7am", "7am is too early"); any other no gets every free time. A day is dropped, and asked for again, under the same rule.
 
-**2026-12-26: a plumber booking needs an address and a phone number.** The tool, the rule-based agent and `createBooking` all refuse without them, and the suburb is checked against a list in `businesses.ts`, so the model cannot send someone to Penrith. The clinic's tools have no such fields.
+**2026-12-26: a plumber booking needs an address and a phone number.** The tool, the rule-based agent and `createBooking` all refuse without them. The suburb is checked against a list in `businesses.ts`, and a house number or phone number from the model is ignored unless the customer typed it. The clinic's tools have no such fields.
 
 **2026-12-26: danger words are answered before the model is called.** The reply was fixed text already, but it waited for a model whose words were then thrown away, up to about 43 seconds with two timeouts.
 
 **2026-12-26: "are you a bot?" always gets a plain yes.** Code adds the sentence when the model does not say it, and replaces a reply that denies it.
 
-**2026-12-26: a booking claim must match a booking.** One existing booking used to switch the check off. Now the service, day and time in the claim are compared, and the correction lists what is really booked, so a false alarm stays harmless.
+**2026-12-26: a booking claim must match a booking.** One existing booking used to switch the check off. Now the service, day, date and time in the claim are compared, and the correction lists what is really booked, so a false alarm stays harmless.
 
-**2026-12-26: two root layouts.** `<html lang>` can only be set in a root layout, and `/au` and `/en` were announced as Indonesian to browsers and screen readers.
+**2026-12-26: two root layouts.** `<html lang>` can only be set in a root layout, and `/au` and `/en` were announced as Indonesian to browsers and screen readers. The 404 page then needs `global-not-found.tsx`, which Next.js documents for this case but still marks as experimental.
 
 **2026-12-25: the public pages show the author's name but no contact details.** The demo is linked from Upwork, whose [terms](https://www.upwork.com/legal) also count a site that leads to contact details, so the footer has no email and no link to this repository, whose README has one.

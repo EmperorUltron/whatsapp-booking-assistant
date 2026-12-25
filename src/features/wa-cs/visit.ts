@@ -5,13 +5,13 @@ import type { Business } from "./businesses";
  * Read from the customer's own words, so it works the same with and without a model.
  */
 
-const STREET_TYPE = "(?:st|street|rd|road|ave?|avenue|dr|drive|ln|lane|pl|place|cres|crescent|pde|parade|hwy|highway|ct|court|cl|close|tce|terrace|way|esplanade|broadway)";
+const STREET_TYPE = "(?:st|street|rd|road|ave?|avenue|dr|drive|ln|lane|pl|place|cres|crescent|pde|parade|hwy|highway|ct|court|cl|close|tce|terrace|way|esplanade|broadway|grove|gr|circuit|cct|boulevarde?|blvd|walk|mews|square|sq|gardens|quay|row)";
 /** Words that show that a number before them is a time, a date or a count and not a house number. */
-const NOT_STREET = "(?:am|pm|at|on|in|to|by|and|or|for|from|my|the|our|is|are|please|under|near|before|after|with|o'?clock|(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today|days?|hours?|minutes?|january|february|march|april|may|june|july|august|september|october|november|december)";
+const NOT_STREET = "(?:am|pm|at|on|in|to|by|and|or|for|from|my|the|our|is|are|please|under|near|before|after|with|o'?clock|(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today|days?|hours?|minutes?|not|no|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?!\\s+(?:st|street|rd|road|ave|avenue|lane)\\b))";
 const UNIT = String.raw`(?:(?:unit|u|flat|apt|apartment|shop|level|lot|suite|villa)\.?\s*\w{1,4}[\s,/]+)?`;
 const HOUSE = String.raw`(?<![\d/:.])\d{1,5}[a-z]?(?:\s?[/-]\s?\d{1,5}[a-z]?)?`;
 const STREET = new RegExp(String.raw`\b${UNIT}${HOUSE},?\s+(?:(?:the|(?!${NOT_STREET}\b)[a-z][a-z'’.-]*)\s+){0,3}?(?:(?!${NOT_STREET}\b)[a-z][a-z'’.-]*\s+${STREET_TYPE}|the\s+[a-z]+|broadway)\b\.?`, "i");
-const STATE_AND_POSTCODE = String.raw`(?:[\s,]+(?:nsw|new south wales))?(?:[\s,]+2\d{3}\b)?(?:[\s,]+australia)?`;
+const STATE_AND_POSTCODE = String.raw`(?:[\s,]+sydney)?(?:[\s,]+(?:nsw|new south wales))?(?:[\s,]+2\d{3}\b)?(?:[\s,]+australia)?`;
 const ADDRESS_LEAD = String.raw`(?:\band\s+)?(?:(?:(?:my|the|our)\s+)?address(?:\s+is|'s)?\s*:?\s*|(?:it'?s|it is|i'?m|i am|we'?re|we are|come to|live)\s+(?:at\s+)?|\bat\s+)?`;
 
 const PHONE = /(?<![\d$])(?:\+?61[\s-]?(?:\(0\)[\s-]?)?|\(?0)[2-478]\)?(?:[\s-]?\d){8}(?!\d)/;
@@ -27,13 +27,19 @@ export function normalisePhone(input: string): string | null {
   return digits.startsWith("04") ? digits.replace(/^(\d{4})(\d{3})(\d{3})$/, "$1 $2 $3") : digits.replace(/^(\d{2})(\d{4})(\d{4})$/, "($1) $2 $3");
 }
 
-/** The address in a tidy form when it ends in a suburb the business covers, or null. The model cannot talk its way past this. */
+const servedSuburb = (suburbs: readonly string[]) => `(${oneOf(suburbs)})${STATE_AND_POSTCODE}`;
+const spellSaint = (text: string) => text.replace(/\b(?:saint|st\.)\s+(?=peters\b)/gi, "St ");
+/** House number and street with nothing after the street: in "12 High St, Penrith, Newtown" the job is in Penrith. */
+const STREET_LINE = new RegExp(String.raw`^(?:.*[\s,/])?${HOUSE},?\s+(?:the\s+)?(?:(?!${NOT_STREET}\b)[a-z][a-z'’.-]*(?:\s+|$)){1,5}$`, "i");
+const PAST_THE_STREET = new RegExp(String.raw`\d[a-z]?,?\s+[a-z'’-]+\s+(?:[a-z'’-]+\s+)*?${STREET_TYPE}\.?\s+(?!(?:north|south|east|west)$)[a-z]`, "i");
+
+/** The address in a tidy form when it is a numbered street in a suburb the business covers, or null. */
 export function servedAddress(input: string, suburbs: readonly string[]): string | null {
-  const text = input.trim().replace(/\s+/g, " ").replace(/[\s.,]+$/, "");
-  const m = text.match(new RegExp(`^(.*\\d.*[a-z]{2}.*?)[\\s,]+(?<!\\b(?:north|south|east|west)[\\s,]+)(${oneOf(suburbs)})${STATE_AND_POSTCODE}$`, "i"));
-  if (!m) return null;
-  const suburb = suburbs.find((s) => s.toLowerCase() === m[2]!.toLowerCase())!;
-  return `${m[1]!.replace(/[\s,.]+$/, "")}, ${suburb}`;
+  const text = spellSaint(input).trim().replace(/\s+/g, " ").replace(/[\s.,]+$/, "");
+  const m = text.match(new RegExp(`^(.+?)[\\s,]+(?<!\\b(?:north|south|east|west)\\s+)${servedSuburb(suburbs)}$`, "i"));
+  const street = m?.[1]!.replace(/[\s,.]+$/, "");
+  if (!m || !street || !STREET_LINE.test(street) || PAST_THE_STREET.test(street)) return null;
+  return `${street}, ${suburbs.find((s) => s.toLowerCase() === m[2]!.toLowerCase())}`;
 }
 
 export interface VisitDetails {
@@ -41,30 +47,76 @@ export interface VisitDetails {
   phone: string | null;
   /** A street was given, but no suburb that the business covers. */
   streetOnly: boolean;
+  /** That street, when no place at all was named with it, so a suburb sent later belongs to it. */
+  street: string | null;
   /** The message without the address and the phone number, so their digits are not read as a time or a date. */
   rest: string;
 }
 
-export function readVisitDetails(text: string, business: Business): VisitDetails {
-  if (!business.visit) return { address: null, phone: null, streetOnly: false, rest: text };
+/** Nothing but the end of the thought after a street. */
+const STREET_ENDS = /^\s*(?:$|[.,!?;\n]\s*(?:$|and\b|my\b|please\b|thanks\b|ph))/i;
+
+export function readVisitDetails(message: string, business: Business): VisitDetails {
+  if (!business.visit) return { address: null, phone: null, streetOnly: false, street: null, rest: message };
   const { suburbs } = business.visit;
-  let rest = text;
-  const phone = normalisePhone(rest.match(PHONE)?.[0] ?? "");
-  if (phone) rest = rest.replace(new RegExp(PHONE_LEAD + PHONE.source, "i"), " ");
+  let rest = spellSaint(message);
+  // The last number and the last address win: "not 12 Smith St, it's 14 Smith St".
+  const phone = normalisePhone([...rest.matchAll(new RegExp(PHONE, "g"))].at(-1)?.[0] ?? "");
+  if (phone) rest = rest.replace(new RegExp(PHONE_LEAD + PHONE.source, "gi"), " ");
 
   // A suburb, and not the start of "Newtown Street" or "Croydon Park".
   const suburb = `(?<!\\b(?:north|south|east|west)\\s+)\\b(${oneOf(suburbs)})\\b(?!\\s+(?:${STREET_TYPE}|park|heights|north|south|east|west)\\b)`;
-  const street = rest.match(STREET)?.[0];
-  if (!street) return { address: null, phone, streetOnly: false, rest };
-  const after = rest.slice(rest.indexOf(street) + street.length);
-  // "12 High St, Penrith" names its own suburb; "I'm in Newtown, 12 High St" named it before.
-  const near = after.match(new RegExp(`^[\\s,]*(?:in\\s+)?${suburb}`, "i"));
-  const elsewhere = /^\s*(?:$|[.,!?;\n]\s*(?:$|and\b|my\b|please\b|thanks\b|ph))/i.test(after) ? rest.match(new RegExp(suburb, "i")) : null;
-  const found = (near ?? elsewhere)?.[1];
-  const address = found ? servedAddress(`${street}, ${found}`, suburbs) : null;
-  if (address) rest = rest.replace(new RegExp(`${ADDRESS_LEAD}${escape(street)}${near ? `[\\s,]*(?:in\\s+)?${escape(near[1]!)}${STATE_AND_POSTCODE}` : ""}`, "i"), " ");
-  return { address, phone, streetOnly: !address, rest };
+  const places = [...rest.matchAll(new RegExp(STREET, "gi"))].map((m) => {
+    const before = rest.slice(0, m.index);
+    const after = rest.slice(m.index + m[0].length);
+    const ends = STREET_ENDS.test(after);
+    // "12 High St, Penrith" names its own suburb; "I'm in Newtown, 12 High St" names it just before the street.
+    const near = after.match(new RegExp(`^[\\s,]*(?:in\\s+)?${suburb}`, "i"))?.[1];
+    const lead = ends && !/\bnot\b|n't\b|\bonly\b/i.test(before) ? before.match(new RegExp(`(?:^|\\bin\\s+)${suburb}[\\s,.:]*$`, "i"))?.[1] : undefined;
+    const found = near ?? lead;
+    return { street: m[0], near, bare: ends && !found, turnedDown: /\bnot\s+(?:at\s+)?$/i.test(before), address: found ? servedAddress(`${m[0]}, ${found}`, suburbs) : null };
+  });
+  const place = places.findLast((p) => !p.turnedDown);
+  if (!place) return { address: null, phone, streetOnly: false, street: null, rest };
+  if (!place.address) return { address: null, phone, streetOnly: true, street: place.bare ? place.street : null, rest };
+  for (const p of places.filter((p) => p !== place)) rest = rest.replace(p.street, " another place ");
+  rest = rest.replace(new RegExp(`${ADDRESS_LEAD}${escape(place.street)}${place.near ? `[\\s,]*(?:in\\s+)?${escape(place.near)}${STATE_AND_POSTCODE}` : ""}`, "i"), " ");
+  return { address: place.address, phone, streetOnly: false, street: null, rest };
 }
+
+const ANSWER_LEAD = /^(?:[\s,.!:]|(?:yes|yep|sure|ok(?:ay)?|sorry|it'?s|it is|i'?m|we'?re|i live|my|the|our|street|address|suburb|is|at|in)\b)*/i;
+const ANSWER_END = /(?:[\s,.!]|\b(?:and|please|thanks|thank you|cheers|mate)\b)*$/i;
+
+/**
+ * The same, for a message that answers the question about the address or the number. Then a bare "Newtown"
+ * completes the street sent before it, and a street of any type counts.
+ */
+export function readVisitAnswer(text: string, lastReply: string | null, earlier: string[], business: Business): VisitDetails {
+  const d = readVisitDetails(text, business);
+  if (!business.visit || !lastReply) return d;
+  const { suburbs } = business.visit;
+  const bareSuburb = (t: string) => t.replace(ANSWER_END, "").replace(ANSWER_LEAD, "").match(new RegExp(`^${servedSuburb(suburbs)}$`, "i"))?.[1];
+  if (!d.phone && /\b(?:phone|number)\b/i.test(lastReply)) {
+    // How people in Sydney write a landline. The confirmation repeats it with the area code.
+    const local = d.rest.match(/(?<![\d$/])[2-9]\d{3}[\s-]?\d{4}(?![\d/])/)?.[0];
+    if (local) {
+      d.phone = normalisePhone(`02${local}`);
+      d.rest = d.rest.replace(local, " ");
+    }
+  }
+  if (d.address || !/\b(?:address|suburb)\b/i.test(lastReply)) return d;
+  const said = spellSaint(d.rest).replace(ANSWER_END, "").replace(ANSWER_LEAD, "");
+  const suburb = bareSuburb(d.rest);
+  const previous = earlier.at(-1) ?? "";
+  const street = suburb ? readVisitDetails(previous, business).street : d.street;
+  const place = suburb ?? (d.street ? bareSuburb(readVisitDetails(previous, business).rest) : undefined);
+  const address = servedAddress(said, suburbs) ?? (street && place ? servedAddress(`${street}, ${place}`, suburbs) : null);
+  if (address) return { ...d, address, streetOnly: false, street: null, rest: "" };
+  // A suburb alone, or something that starts like an address: an answer, but not one to send a plumber to.
+  return suburb || looksLikeStreet(said) ? { ...d, streetOnly: true, rest: "" } : d;
+}
+
+const looksLikeStreet = (said: string) => new RegExp(String.raw`^${UNIT}${HOUSE},?\s+(?!${NOT_STREET}\b)[a-z'’.-]+\s*(?:,|\s[a-z'’.-]+,)`, "i").test(said);
 
 const FILLER = /^(?:[\s,.!:;&-]|(?:yes|yep|yeah|sure|ok(?:ay)?|no worries|sorry|oops|hi|hey|here you go|it'?s|it is|i'?m|we'?re|my|the|is|and|at|on|in|address|phone|mobile|number|name|please|thanks|thank you|cheers|mate)\b)*$/i;
 /** True when nothing is left that could be a question, a doubt or a condition. */

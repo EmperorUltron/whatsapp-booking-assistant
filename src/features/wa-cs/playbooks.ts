@@ -159,6 +159,8 @@ export const PLAYBOOKS: Record<BusinessId, Playbook> = {
     notSafety: [
       /\b(not|isn't|nothing|non)[ -](really |that |too |super |an? )?(urgent|emergency)\b/gi,
       /\bno (gas (smell|leak)|smell of gas)s?\b/gi,
+      // "12 Flood Street, Leichhardt" is an address.
+      /\b\d{1,5}[a-z]?,? flood (st|street|rd|road)\b/gi,
       // An igniter is meant to spark.
       /\b(igniter|ignition)\b[^.,?!\n]{0,12}\bspark(s|ing)?\b/gi,
     ],

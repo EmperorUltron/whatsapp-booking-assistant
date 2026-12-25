@@ -89,7 +89,7 @@ src/features/wa-cs/       all domain logic for this demo
   ui/                     split-screen interface, ID/EN texts
 src/app/api/wa/           session, messages, send, bookings, reset, admin/*, link, webhook
 seed/wa-cs/               fictional services and articles, one folder per added business
-tests/                    644 tests against a real Postgres
+tests/                    721 tests against a real Postgres
 ```
 
 ## OWASP Top 10 for LLM Applications (2026)
@@ -102,7 +102,7 @@ tests/                    644 tests against a real Postgres
 | LLM04 Supply Chain | Lockfile committed; `npm audit --omit=dev` reported 0 vulnerabilities on 2026-12-22 | `package-lock.json` |
 | LLM05 Data and Model Poisoning | Services and articles come only from this repo's seed files | `seed/wa-cs/` |
 | LLM06 Unbounded Consumption | 12 messages per minute per IP, 400 characters, 3 tool rounds, 8 tool calls per turn, output cap, timeouts | `rate-limit.ts`, `llm.ts`, `schema.ts` |
-| LLM07 Misinformation | A reply is replaced with database facts when it holds an unlisted price, a price of another service named by its full name, an unknown booking code, or a booking claim that no booking matches; messages that match the medical or urgent-job word lists get a fixed reply before any model is called and go to an admin | `guard.ts`, `agent.ts` |
+| LLM07 Misinformation | A reply is replaced with database facts when it holds an unlisted price, the price of another service, an unknown booking code, or a booking claim that no booking matches; messages that match the medical or urgent-job word lists get a fixed reply before any model is called and go to an admin | `guard.ts`, `agent.ts` |
 | LLM08 Hidden Context Exposure | Rules are enforced in SQL and code; the prompt holds no secret; replies that mention tool names or tags are replaced | `state-machine.ts`, `guard.ts` |
 | LLM09 Vector and Embedding Weaknesses | Not applicable, no vector search | |
 | LLM10 Improper Output Handling | Tool arguments validated with zod; chat shown as React text, never HTML | `schema.ts`, `ui/` |
@@ -162,7 +162,7 @@ Not covered: images and voice notes (answered with "text only"), message templat
 
 - **Live model checked by hand, not benchmarked.** On 2026-12-22, 10 messages went through the agent on the live site: prices, booking, a full slot, haggling, a medical complaint and English questions. Gemini answered 9 of them correctly in about 3 to 15 seconds; the other hit a Gemini 503 and was answered by the rule-based agent. The retry was added after that. A client build needs a proper question set.
 - **The Sydney example was checked by hand too.** On 2026-12-26, 20 messages went through the live site, most of them to the plumber: replies took 2 to 10 seconds, and 5 of them came from the second Gemini model because the free quota of the first was used up. That check found bookings without an address, a dodged "are you a bot?" and gaps in the reply check, all fixed since. The fixes are covered by tests with scripted model replies.
-- **The reply check reads wording, not meaning.** It catches the forms in `guard.ts`. A wrong price for a service that the reply only hints at ("that drain is $165") still passes.
+- **The reply check reads wording, not meaning.** It catches the forms in `guard.ts`. A price two sentences away from the service it is about, or "booked for tomorrow" when the booking is on Friday, still passes.
 - **WhatsApp is not every Australian's first choice.** In 2025, 43% of adults in metropolitan areas and 25% in regional areas used it for messages, while 96% of adults used SMS ([ACMA](https://www.acma.gov.au/sites/default/files/2026-02/How%20we%20communicate%20-%20Executive%20summary%20and%20key%20findings.pdf)). The agent does not depend on the channel; an SMS or website chat transport would replace `whatsapp.ts`.
 - **No admin login.** Each visitor plays both customer and admin in their own sandbox. A client build must have staff accounts and roles.
 - **Polling, not websockets.** Updates arrive within about 2 seconds while the page is active and slow down when idle, which keeps serverless and database use low.

@@ -1,10 +1,10 @@
 import type { BusinessId } from "./businesses";
 import { addDays, formatDate, formatMoney, formatTime, inPeriod, weekday } from "./dates";
-import { asksIfBot, emergencyReply, handoffNeed, straightQuotes, type HandoffNeed } from "./guard";
+import { asksIfBot, emergencyReply, handoffNeed, straightQuotes, withoutContact, type HandoffNeed } from "./guard";
 import { copyFor, PLAYBOOKS, type Topic } from "./playbooks";
 import { BOOKING_DAYS, personName, type Article, type Lang, type Period, type Service } from "./schema";
 import { executeTool, priceKey, type ToolContext } from "./tools";
-import { onlyFiller, readVisitDetails } from "./visit";
+import { onlyFiller, readVisitDetails, type VisitDetails } from "./visit";
 
 /**
  * Deterministic agent. It takes over when no LLM key is set or when both
@@ -208,6 +208,8 @@ export interface RulesInput {
   /** What this customer has already given, for a business that visits. */
   knownAddress: string | null;
   knownPhone: string | null;
+  /** The address and number in this message. */
+  visit: VisitDetails;
 }
 
 /** Questions this agent asks while booking, so "tomorrow" or "1pm" is understood as the answer. */
@@ -390,11 +392,12 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const { lang, services, articles, today } = input;
   const id = lang === "id";
   const { business } = ctx;
-  const details = readVisitDetails(straightQuotes(input.text).trim(), business);
+  const details = input.visit;
   const askedForVisit = ASKED_FOR_VISIT.test(input.lastReply ?? "");
   // An address or a number and nothing else is a yes to the booking that was read out with the question.
-  const answersVisit = askedForVisit && (details.address !== null || details.phone !== null || details.streetOnly);
-  const text = answersVisit && (details.streetOnly || onlyFiller(details.rest)) ? "yes" : details.rest.trim();
+  const unreadablePhone = askedForVisit && !input.knownPhone && !details.phone && /(?:\d[\s-]?){6,}/.test(details.rest);
+  const answersVisit = askedForVisit && (details.address !== null || details.phone !== null || details.streetOnly || unreadablePhone);
+  const text = answersVisit && (details.streetOnly || unreadablePhone || onlyFiller(details.rest)) ? "yes" : straightQuotes(details.rest).trim();
   const playbook = PLAYBOOKS[business.id];
   const copy = copyFor(business.id, lang);
   const money = (amount: number) => formatMoney(amount, lang, business.currency);
@@ -415,7 +418,7 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
   const namesTime = wanted.length + refused.length > 0;
   const article = (topic: Topic) => articleBody(playbook.articles[topic]);
 
-  const need = handoffNeed(askedForVisit ? details.rest : input.text, business.id) ?? (has(text, INTENT.change) ? "human_request" : null);
+  const need = handoffNeed(withoutContact(input.text, details, input.lastReply), business.id) ?? (has(text, INTENT.change) ? "human_request" : null);
   if (need) {
     await executeTool("request_human_handoff", { reason: handoffReason(need, text, lang, business.id).slice(0, 200) }, ctx);
     return has(text, INTENT.change) ? `${article("change")} ${handoffReply(need, text, lang, business.id)}` : handoffReply(need, text, lang, business.id);
@@ -504,7 +507,8 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
     if (!business.visit || (input.knownAddress && input.knownPhone)) return null;
     const needs = [...(input.knownAddress ? [] : ["street address with the suburb"]), ...(input.knownPhone ? [] : ["phone number"])].join(" and a ");
     const outside = details.streetOnly && !input.knownAddress ? `We only book visits in these suburbs: ${business.visit.suburbs.join(", ")}. If yours is not there, say "talk to a person".\n` : "";
-    return `${outside}Nearly done: ${name(service)}, ${when}, under the name "${customer}". The plumber needs a ${needs}. Could you send ${needs.includes(" and ") ? "both" : "it"}?`;
+    const phone = unreadablePhone ? "I couldn't read that phone number. Please include the area code, such as 02, or send a mobile number.\n" : "";
+    return `${outside}${phone}Nearly done: ${name(service)}, ${when}, under the name "${customer}". The plumber needs a ${needs}. Could you send ${needs.includes(" and ") ? "both" : "it"}?`;
   }
 
   async function bookingFlow(): Promise<string> {
@@ -571,11 +575,12 @@ export async function runRules(input: RulesInput, ctx: ToolContext): Promise<str
       if (free.includes(time) && inPeriod(time, period)) {
         ctx.offer = null;
         if (visitQuestion) return visitQuestion;
+        const place = input.knownAddress ? `, at ${input.knownAddress}` : "";
         const toConfirm = customer ?? answered ?? (wantedTime || askedForVisit ? readBack : null);
         if (toConfirm)
           return id
             ? `Saya cek dulu ya kak: ${name(service)}, ${day} jam ${clock(time)}, atas nama "${toConfirm}"? Balas "ya" untuk booking, atau kirim nama yang benar.`
-            : `Just checking: ${name(service)}, ${day} at ${clock(time)}, under the name "${toConfirm}"? Reply yes to book, or send me the right name.`;
+            : `Just checking: ${name(service)}, ${day} at ${clock(time)}, under the name "${toConfirm}"${place}? Reply yes to book, or send me the right ${place ? "name or address" : "name"}.`;
         return id ? `Jam ${clock(time)} masih kosong kak. Booking-nya ${ASK_NAME.id} ya?` : `${clock(time)} is free. ${ASK_NAME.en.replace(/^w/, "W")} on the booking?`;
       }
       return id

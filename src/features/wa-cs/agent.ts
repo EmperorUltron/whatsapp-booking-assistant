@@ -5,13 +5,13 @@ import { LlmUnavailableError, NoLlmConfiguredError, runToolLoop, type ToolLoopGe
 import { speaks } from "./businesses";
 import { localToday } from "./dates";
 import * as db from "./db-queries";
-import { asksIfBot, buildSystemPrompt, checkReply, detectInjection, handoffNeed, promisesAdmin, safeReply, withDisclosure, wrapCustomerMessage } from "./guard";
+import { asksIfBot, buildSystemPrompt, checkReply, detectInjection, handoffNeed, promisesAdmin, safeReply, withDisclosure, withoutContact, wrapCustomerMessage } from "./guard";
 import { copyFor } from "./playbooks";
 import { handoffReason, handoffReply, runRules } from "./rules";
 import { MAX_TOOL_ROUNDS, type Lang, type TurnGuard } from "./schema";
 import { aiLocked } from "./state-machine";
 import { buildToolSet, createToolContext, executeTool, slotButtons } from "./tools";
-import { readVisitDetails } from "./visit";
+import { readVisitAnswer } from "./visit";
 
 export interface AgentDeps {
   /** Tests inject a fake or a spy; production uses Gemini with one fallback. */
@@ -40,8 +40,11 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
   const copy = copyFor(business.id, lang);
 
   // Saved from the customer's own words: the team needs them for an urgent job, and a model may forget them.
-  const visit = readVisitDetails(text, business);
-  if (visit.address || visit.phone) await db.updateLead(guestSessionId, { address: visit.address, phone: visit.phone });
+  const history = await db.recentHistory(guestSessionId, HISTORY_MESSAGES);
+  const lastReply = history.filter((m) => m.role !== "customer").at(-1)?.body ?? null;
+  const visit = readVisitAnswer(text, lastReply, history.filter((m) => m.role === "customer").slice(0, -1).map((m) => m.body), business);
+  // A new street that cannot be served replaces the old address too, or the plumber would go to the wrong one.
+  if (visit.address || visit.phone || visit.streetOnly) await db.updateLead(guestSessionId, { address: visit.streetOnly ? "" : visit.address, phone: visit.phone });
 
   // Someone who smells gas must not wait for a model whose words would be thrown away anyway.
   if (handoffNeed(text, business.id) === "safety") {
@@ -57,13 +60,11 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
     return finish({ mode: "blocked", guard: "injection_blocked", llmInvoked: false });
   }
 
-  const [services, articles, history, lead] = await Promise.all([
+  const [services, articles, lead] = await Promise.all([
     db.listServices(business.id),
     db.listArticles(business.id),
-    db.recentHistory(guestSessionId, HISTORY_MESSAGES),
     db.getLead(guestSessionId),
   ]);
-  const lastReply = history.filter((m) => m.role !== "customer").at(-1)?.body ?? null;
   const today = localToday(business.timeZone);
   const ctx = createToolContext(guestSessionId, business, lang, services);
   const llm = deps.llm ?? runToolLoop;
@@ -104,7 +105,7 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
     // If a provider committed the booking and then failed, confirm that booking instead of starting over.
     reply = ctx.booked
       ? copy.bookingRecovered
-      : await runRules({ text, lang, today, services, articles, openMessages, lastReply, knownName: lead.name, knownAddress: lead.address, knownPhone: lead.phone }, ctx);
+      : await runRules({ text, lang, today, services, articles, openMessages, lastReply, knownName: lead.name, knownAddress: lead.address, knownPhone: lead.phone, visit }, ctx);
     turn = {
       mode: "rules",
       llmInvoked: err instanceof LlmUnavailableError,
@@ -116,8 +117,7 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
 
   // Safety net: complaints and "I want a human" always reach a person.
   const calledTool = ctx.events.some((e) => e.tool === "request_human_handoff" && e.ok);
-  // "Call me on 0491 570 006" answers the question about a number; without that question it asks for a call.
-  const need = handoffNeed(visit.phone && /\b(phone|number)\b/i.test(lastReply ?? "") ? visit.rest : text, business.id);
+  const need = handoffNeed(withoutContact(text, visit, lastReply), business.id);
   if (need) {
     if (!calledTool) {
       await db.transitionConversation(guestSessionId, "request_handoff", handoffReason(need, text, lang, business.id));

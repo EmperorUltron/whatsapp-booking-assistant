@@ -498,7 +498,7 @@ describe("rule mode answers common questions", () => {
     const id = await newSession();
     await handleCustomerMessage(id, "Leaking tap tomorrow at 1pm, my name is Karen, but don't book it yet", "en");
     expect((await db.getBookings(id)).bookings).toEqual([]);
-    expect(lastAi((await db.getSnapshot(id)) as Snapshot).body).toContain('under the name "Karen"?');
+    expect(lastAi((await db.getSnapshot(id)) as Snapshot).body).toContain('under the name "Karen", at 12 Paperbark Lane, Newtown?');
     await handleCustomerMessage(id, "yes", "en");
     expect((await db.getBookings(id)).bookings.map((b) => b.customerName)).toEqual(["Karen"]);
   });

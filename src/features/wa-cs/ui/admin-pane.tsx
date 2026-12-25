@@ -262,7 +262,8 @@ function BookingsTab({ demo, business, t, lang }: Props) {
                 <p>
                   {lang === "id" ? x.serviceNameId : x.serviceNameEn}, {formatMoney(x.price, lang, business.currency)}
                 </p>
-                <p className="text-muted [overflow-wrap:anywhere]">{[x.customerName, x.address, x.phone].filter(Boolean).join(", ")}</p>
+                <p className="text-muted [overflow-wrap:anywhere]">{[x.customerName, x.address].filter(Boolean).join(", ")}</p>
+                {x.phone ? <p className="whitespace-nowrap text-muted">{x.phone}</p> : null}
               </li>
             ))}
           </ul>

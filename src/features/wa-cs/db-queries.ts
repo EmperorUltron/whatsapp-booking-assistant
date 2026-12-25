@@ -24,6 +24,7 @@ import type {
   ToolEventView,
   Urgency,
 } from "./schema";
+import { normalisePhone, servedAddress } from "./visit";
 
 /**
  * Every function that touches visitor data takes guestSessionId and filters
@@ -291,7 +292,13 @@ export async function getLead(guestSessionId: string): Promise<Lead> {
   return toLead(r);
 }
 
-/** Merges: null or missing fields keep the stored value. */
+/** Everything the customer wrote, to tell their own details from ones a model made up. */
+export async function customerMessages(guestSessionId: string): Promise<string[]> {
+  const rows = await query<{ body: string }>(`SELECT body FROM wa_messages WHERE guest_session_id = $1 AND role = 'customer' ORDER BY id`, [guestSessionId]);
+  return rows.map((r) => r.body);
+}
+
+/** Merges: null or missing fields keep the stored value. An empty address clears it. */
 export async function updateLead(
   guestSessionId: string,
   p: { name?: string | null; interest?: string | null; urgency?: Urgency | null; preferredTime?: string | null; address?: string | null; phone?: string | null; score?: number },
@@ -303,7 +310,7 @@ export async function updateLead(
       `UPDATE wa_conversations SET
          lead_name = COALESCE($2, lead_name), lead_interest = COALESCE($3, lead_interest),
          lead_urgency = COALESCE($4, lead_urgency), lead_preferred_time = COALESCE($5, lead_preferred_time),
-         lead_score = COALESCE($6, lead_score), lead_address = COALESCE($7, lead_address), lead_phone = COALESCE($8, lead_phone), rev = rev + 1, updated_at = now()
+         lead_score = COALESCE($6, lead_score), lead_address = NULLIF(COALESCE($7, lead_address), ''), lead_phone = COALESCE($8, lead_phone), rev = rev + 1, updated_at = now()
        WHERE guest_session_id = $1 RETURNING ${CONVERSATION_COLUMNS}`,
       [guestSessionId, p.name ?? null, p.interest ?? null, p.urgency ?? null, p.preferredTime ?? null, p.score ?? null, p.address ?? null, p.phone ?? null],
     );
@@ -343,8 +350,8 @@ export async function createBooking(
 ): Promise<BookingResult> {
   const business = await businessOf(guestSessionId);
   const today = localToday(business.timeZone);
-  const address = p.address ?? null;
-  const phone = p.phone ?? null;
+  const address = business.visit ? servedAddress(p.address ?? "", business.visit.suburbs) : null;
+  const phone = business.visit ? normalisePhone(p.phone ?? "") : null;
   return withTransaction(async (c) => {
     const s = await c.query<ServiceRow>(
       `SELECT id, resource, name_id, name_en, price_idr, duration_min, note_id, note_en, aliases FROM wa_services WHERE id = $1 AND business_id = $2`,
@@ -352,7 +359,7 @@ export async function createBooking(
     );
     if (!s.rows[0]) return { ok: false, reason: "unknown_service" };
     const service = toService(s.rows[0]);
-    // Nobody can drive to a booking without an address, whoever asks for it.
+    // Nobody can drive to a booking without an address in a covered suburb, whoever asks for it.
     if (business.visit && (!address || !phone)) return { ok: false, reason: "missing_visit_details" };
 
     const conv = await lockConversation(c, guestSessionId);
