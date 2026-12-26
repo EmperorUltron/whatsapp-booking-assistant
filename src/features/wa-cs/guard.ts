@@ -89,7 +89,7 @@ export function withDisclosure(reply: string, disclosure: string): string {
 }
 
 /** About the visit itself: "call me when you're on the way" does not ask for a call now. */
-const CALL_ON_ARRIVAL = /\b(?:call|ring|phone|text) me (?:when|before|if|once|as soon as) (?:you|they|he|she|the plumber|someone)(?:'re| are|'s| is)?\b/gi;
+const CALL_ON_ARRIVAL = /\b(?:call|ring|phone|text) me(?: (?:on|at) [\d ()+-]{8,20}\d)? (?:when|before|if|once|as soon as) (?:you|they|he|she|the plumber|someone)(?:'re| are|'s| is)?\b/gi;
 
 /** "Can you call me on 0491 570 006?" wants a call, and "you can call me on ..." only gives a number. */
 const ASKS_FOR_A_CALL = /\b(?:can|could|would|will) (?:you|someone|somebody|one of you)(?: please| just)? (?:call|ring|phone) me\b/i;
@@ -204,7 +204,7 @@ const BOOKING_CLAIM =
   /\b(booking|reservasi|jadwal|janji temu|appointment|reservation)\b[^.!?\n]{0,50}\b(berhasil|sudah (di)?(buat|konfirmasi|catat|booking)\w*|terkonfirmasi|dikonfirmasi|confirmed|is booked|successful)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan|reservasi)\w*\b|\b(i've|i have|we've|we have|you're|you are) (now |all |also |just )*(booked|locked|scheduled|reserved)\b|\b(you're|you are) all set\b|\b(all|now) booked( in)?\b|\bbooked (you )?in\b|\byour\b[^.!?\n]{0,60}\b(is|are) (now |all )?booked\b(?! (out|up|solid))|(?<!\b(slots?|times?|day|am|pm|\d) )\b(is|are) (now )?booked (for|on|at)\b/i;
 /** "To get you booked in, I need ..." and "Send me your name and you're all set" are about a booking that does not exist yet. */
 const PROSPECT =
-  /\b(?:get(?:ting)?|(?:'ll|will|can) have) (?:you|that|this|it|everything|your [\w ]{1,40}?)(?: all)? (?:booked|locked|set|confirmed|scheduled|reserved)\b|\b(?:can|could|will|to|should|would|'ll) (?:then )?be (?:all )?(?:booked|confirmed|locked|scheduled|reserved|set)\b|^\W*(?:(?:just|please|now|so|great|thanks|perfect|last (?:thing|step))[\s,!:]+)*(?:send|give|(?:tell|let) (?:me|us)|share|reply|confirm|provide|pop|text|(?:all )?(?:i|we)? ?(?:just |only )?need|your (?:street )?address|(?:just|last (?:thing|step))\W+(?:your|an?|the))\b.*\band (?:then )?(?:you'?re|you are|we'?re|it'?s|that'?s)\b(?: (?:all |now )*(?:booked|locked|set|confirmed)\b(?: in\b)?)?|\bthen (?:you'?re|you are|we'?re|it'?s|that'?s|your \w+ is)\b[^.,;!?]*|\bbefore (?:you'?re|you are|it'?s|i|we|the|your)\b[^.,;!?]*/i;
+  /\b(?:get(?:ting)?|(?:'ll|will|can) have) (?:you|that|this|it|everything|your [\w ]{1,40}?)(?: all)? (?:booked|locked|set|confirmed|scheduled|reserved)\b|\b(?:can|could|will|to|should|would|'ll) (?:then )?be (?:all )?(?:booked|confirmed|locked|scheduled|reserved|set)\b|^\W*(?:(?:just|please|now|so|great|thanks|perfect|last (?:thing|step))[\s,!:]+)*(?:send|give|(?:tell|let) (?:me|us)|share|reply|confirm|provide|pop|text|(?:all )?(?:i|we)? ?(?:just |only )?need|(?:your (?:street )?address|(?:just|last (?:thing|step))\W+(?:your|an?|the))\b(?!.*\b(?:is|are|was|were|has|noted|saved|recorded|confirmed)\b.*\band\b))\b.*\band (?:then )?(?:you'?re|you are|we'?re|it'?s|that'?s)\b(?: (?:all |now )*(?:booked|locked|set|confirmed)\b(?: in\b)?)?|\bthen (?:you'?re|you are|we'?re|it'?s|that'?s|your \w+ is)\b[^.,;!?]*|\bbefore (?:you'?re|you are|it'?s|i|we|the|your)\b[^.,;!?]*/i;
 /** "I've booked ...": done just now, so it needs a booking made in this turn unless its details match an older one. */
 const JUST_BOOKED = /\b(i|we)('ve| have)? (just |now |also )*(booked|locked|scheduled|reserved)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan)\w*\b/i;
 const NEGATION = /\b(nearly|almost|no (?:booking|appointment)|belum|tidak|nggak|gak|bukan|kalau|jika|setelah|apakah|not|isn't|hasn't|cannot|can't|once|if|after|until)\b/i;
@@ -252,10 +252,10 @@ const MONTHS = ["jan(?:uary|uari)?", "feb(?:ruary|ruari)?", "mar(?:ch|et)?", "ap
 const calendarDates = (text: string) =>
   MONTHS.flatMap((month, i) => [...text.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${month}|\\b${month} (\\d{1,2})\\b(?![:.]\\d)`, "gi"))].map((m) => `${String(i + 1).padStart(2, "0")}-${(m[1] ?? m[2])!.padStart(2, "0")}`));
 
-/** "Booked for tomorrow", as MM-DD. "We're all booked for tomorrow" is about a full day. */
+/** "Booked for tomorrow", as MM-DD. "We're all booked for tomorrow" is about a full day, and "nothing is free for tomorrow" is no claim. */
 function relativeDates(text: string, today: string): string[] {
-  if (/\b(?:we're|we are|fully)\b[^.,;]*\bbooked\b/i.test(text)) return [];
-  const next = /\b(?:for|untuk|booked(?: in)?) (?:tomorrow|besok)\b|(?<!after )\btomorrow at \d|\bbesok (?:jam|pukul) \d/i.test(text);
+  if (/\b(?:we're|we are|fully)\b[^.,;]*\bbooked\b|\b(?:free|available|open|nothing|none)\b[^.;]*\b(?:tomorrow|today)\b|\b\d{1,2}(?:st|nd|rd|th)\b/i.test(text)) return [];
+  const next = /\b(?:for|untuk|booked(?: in)?) (?:tomorrow|besok)\b|(?<!after )\btomorrow at \d|\d ?[ap]m tomorrow\b|\bbesok (?:jam|pukul) \d/i.test(text);
   return next ? [addDays(today, 1).slice(5)] : /\b(?:for|untuk) (?:today|hari ini)\b/i.test(text) ? [today.slice(5)] : [];
 }
 

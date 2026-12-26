@@ -433,7 +433,7 @@ function TraceTab({ demo, business, t, lang }: Props) {
                 </time>
                 <span className="font-semibold">{x.mode === "llm" ? `${providerName(x)} (${x.model})` : tr.modes[x.mode]}</span>
                 {x.guard !== "none" ? <Badge variant={x.guard === "injection_blocked" ? "danger" : "info"}>{tr.guardLabels[x.guard]}</Badge> : null}
-                {x.fallbackReason ? <Badge variant="warning">{tr.fallback(x.fallbackReason)}</Badge> : null}
+                {x.fallbackReason ? <Badge variant="warning">{(x.mode === "rules" ? tr.aiDown : tr.fallback)(x.fallbackReason)}</Badge> : null}
                 <span className="ml-auto tabular-nums text-muted">{seconds(x.latencyMs)}</span>
               </div>
               {x.tools.length === 0 ? (

@@ -109,6 +109,7 @@ export interface Dict {
     modes: Record<TurnView["mode"], string>;
     guardLabels: Record<TurnGuard, string>;
     fallback: (r: string) => string;
+    aiDown: (r: string) => string;
   };
   footer: { builtBy: string; privacy: string; otherExample: { label: string; href: string } };
   errors: { rateLimited: string; generic: string; offline: string; expired: string; conflict: string; retry: string; loadFailed: string };
@@ -246,6 +247,7 @@ const DICTS: Record<Lang, Dict> = {
         reply_dropped_human_lock: "Balasan AI dibatalkan, admin sudah masuk",
       },
       fallback: (r) => `Pindah ke AI cadangan: ${r}`,
+      aiDown: (r) => `AI sedang tidak tersedia: ${r}`,
     },
     footer: { builtBy: "Dibuat oleh", privacy: "Privasi", otherExample: { label: "Contoh lain: tukang ledeng di Sydney", href: "/au" } },
     errors: {
@@ -389,6 +391,7 @@ const DICTS: Record<Lang, Dict> = {
         reply_dropped_human_lock: "AI reply dropped, admin already in",
       },
       fallback: (r) => `Switched to a backup AI: ${r}`,
+      aiDown: (r) => `AI was not available: ${r}`,
     },
     footer: { builtBy: "Built by", privacy: "Privacy", otherExample: { label: "Another example: a plumber in Sydney", href: "/au" } },
     errors: {

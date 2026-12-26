@@ -11,7 +11,7 @@ const NOT_STREET = "(?:am|pm|at|on|in|to|by|and|or|for|from|my|the|our|is|are|pl
 const UNIT = String.raw`(?:(?:unit|u|flat|apt|apartment|shop|level|lot|suite|villa)\.?\s*\w{1,4}[\s,/]+|[a-z]\d{1,3}\s?/\s?)?`;
 /** "2 storey terrace", "2 min walk", "2 taps close together": a count, not a house number. */
 const COUNTED = "(?:store?ys?|stories|double|single|years?|yrs?|persons?|bed(?:s|ders?|rooms?)?|bdrms?|br|bath(?:s|rooms?)?(?!\\s+(?:st|street|rd|road)\\b)|min(?:s|utes?)?|h(?:ou)?rs?|k?ms?|met(?:re|er)s?|cars?|people|levels?|rooms?|times?|kids|dogs|leaking|leaky|dripping|blocked|clogged|burst|broken|separate|other|more|taps?|toilets?|drains?|sinks?|showers?|pipes?|basins?)";
-const HOUSE = String.raw`(?:(?<![\d/:.$])|(?<=\b[a-z]\d{1,3}\s?/\s?))(?!\d+s\b)\d{1,5}[a-z]?(?:\s?[/-]\s?\d{1,5}[a-z]?)?(?!,?\s+${COUNTED}\b)`;
+const HOUSE = String.raw`(?:(?<![\d/:.$])|(?<=\b[a-z]\d{1,3}\s?/\s?))(?!\d+s\b)(?:\d{1,4}[a-z]?\s?/\s?)?\d{1,5}[a-z]?(?:\s?[/-]\s?\d{1,5}[a-z]?)?(?!,?\s+${COUNTED}\b)`;
 const STREET = new RegExp(String.raw`\b${UNIT}${HOUSE},?\s+(?:(?:the|(?!${NOT_STREET}\b)[a-z][a-z'’.-]*)\s+){0,3}?(?:(?!${NOT_STREET}\b)[a-z][a-z'’.-]*\s+${STREET_TYPE}|the\s+(?:${STREET_TYPE}|strand|corso|promenade)|broadway)\b\.?`, "i");
 const STATE_AND_POSTCODE = String.raw`(?:[\s,]+sydney)?(?:[\s,]+(?:nsw|new south wales))?(?:[\s,]+2\d{3}\b)?(?:[\s,]+australia)?`;
 const ADDRESS_LEAD = String.raw`(?:\band\s+)?(?:(?:(?:my|the|our)\s+)?address(?:\s+is|'s)?\s*:?\s*|(?:it'?s|it is|i'?m|i am|we'?re|we are|come to|live)\s+(?:at\s+)?|\bat\s+)?`;
@@ -48,6 +48,9 @@ const SHORT: Record<string, string> = { street: "st", road: "rd", avenue: "ave",
 const spelled = (address: string) => address.toLowerCase().replace(/[^a-z\d/]+/g, " ").replace(/[a-z]+/g, (w) => SHORT[w] ?? w).replace(/\bu ?(\w+)[ /]+(?=\d)/, "$1/").trim();
 /** "12 High Street" and "12 High St" are the same place. */
 export const sameAddress = (a: string, b: string) => spelled(a) === spelled(b);
+/** False when a message names another address than this one, or a street that is not this one. */
+export const staysAt = (address: string, visit: Pick<VisitDetails, "address" | "street" | "streetOnly">) =>
+  visit.address ? sameAddress(address, visit.address) : !visit.streetOnly || (visit.street !== null && spelled(address).startsWith(`${spelled(visit.street)} `));
 
 export interface VisitDetails {
   address: string | null;
@@ -61,6 +64,10 @@ export interface VisitDetails {
   /** The same, but never emptied: a wish to talk to a person can stand next to an address. */
   request: string;
 }
+
+/** "My 80 year old mum's place in Newtown" is a home, and "5 smith place in newtown" is a street. */
+const HOME = /\b(?:place|terrace|court|square|row|gardens|way|close)$/;
+const ONE_NAME = /\d[a-z]?,?\s+(?!(?:big|small|tiny|little|lovely|nice|old|new|brick|corner|whole|full|modern|narrow)\b)[a-z-]+\s+[a-z]+$/i;
 
 /** Nothing but the end of the thought after a street. */
 const STREET_ENDS = /^\s*(?:$|[.,!?;\n]\s*(?:$|and\b|my\b|please\b|thanks\b|ph))/i;
@@ -80,8 +87,7 @@ export function readVisitDetails(message: string, business: Business): VisitDeta
     const after = rest.slice(m.index + m[0].length);
     const ends = STREET_ENDS.test(after);
     // "12 High St, Penrith" names its own suburb; "I'm in Newtown, 12 High St" names it just before the street.
-    // "my 80 year old mum's place in Newtown" is a home, not "Mum's Place".
-    const home = /\b(?:place|terrace|court|square|row|gardens|way|close)$/.test(m[0]) && /^\s+in\b/i.test(after);
+    const home = HOME.test(m[0]) && /^\s+in\b/i.test(after) && !ONE_NAME.test(m[0]);
     const near = after.match(new RegExp(`^[\\s,]*(?:in\\s+)?${suburb}`, "i"))?.[1];
     const lead = ends && !/\bnot\b|n't\b|\bonly\b/i.test(before) ? before.match(new RegExp(`(?:^|\\bin\\s+)${suburb}[\\s,.:]*$`, "i"))?.[1] : undefined;
     const found = near ?? lead;

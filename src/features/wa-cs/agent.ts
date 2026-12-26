@@ -11,7 +11,7 @@ import { handoffReason, handoffReply, runRules } from "./rules";
 import { MAX_TOOL_ROUNDS, type Lang, type TurnGuard } from "./schema";
 import { aiLocked } from "./state-machine";
 import { buildToolSet, createToolContext, executeTool, slotButtons } from "./tools";
-import { readVisitAnswer, sameAddress } from "./visit";
+import { readVisitAnswer, staysAt } from "./visit";
 
 export interface AgentDeps {
   /** Tests inject a fake or a spy; production uses Gemini with one fallback. */
@@ -120,8 +120,8 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
   // Safety net: complaints and "I want a human" always reach a person.
   const calledTool = ctx.events.some((e) => e.tool === "request_human_handoff" && e.ok);
   // Nobody but a person can change a booking, and the plumber would drive to the old address.
-  const booked = (visit.address || visit.phone) && !ctx.booked && CORRECTION.test(text) ? (await db.getBookings(guestSessionId)).bookings : [];
-  const moved = booked.length > 0 && booked.every((b) => (visit.address && !sameAddress(b.address ?? "", visit.address)) || (visit.phone && b.phone !== visit.phone)) && (await db.openCustomerMessages(guestSessionId)).length === 1;
+  const booked = (visit.address || visit.phone || visit.streetOnly) && !ctx.booked && CORRECTION.test(text) ? (await db.getBookings(guestSessionId)).bookings : [];
+  const moved = booked.length > 0 && booked.every((b) => !staysAt(b.address ?? "", visit) || (visit.phone && b.phone !== visit.phone)) && (await db.openCustomerMessages(guestSessionId)).length === 1;
   const need = handoffNeed(withoutContact(text, visit, lastReply), business.id) ?? (moved ? "human_request" : null);
   if (need) {
     if (!calledTool) {
