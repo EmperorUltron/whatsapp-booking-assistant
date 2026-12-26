@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/core/cn";
 import type { Business } from "../businesses";
 import { formatDate, formatMoney, formatTime } from "../dates";
-import { MAX_ADMIN_REPLY_CHARS, type Delivery, type Lang, type Resource, type TurnView } from "../schema";
+import { MAX_ADMIN_REPLY_CHARS, type Delivery, type Lang, type Resource, type ToolName, type TurnView } from "../schema";
 import type { Dict } from "./i18n";
 import { clockTime, StatusPill } from "./shared";
 import type { WaDemoState } from "./use-wa-demo";
@@ -85,6 +85,7 @@ function Inbox({ demo, business, t, lang, onSeeSchedule }: Props & { onSeeSchedu
     [t.inbox.interest, lead?.interest],
     [t.inbox.urgency, lead?.urgency ? t.inbox.urgencies[lead.urgency] : null],
     [t.inbox.preferred, lead?.preferredTime],
+    ...(business.visit ? ([[t.inbox.address, lead?.address], [t.inbox.phone, lead?.phone]] as [string, string | null | undefined][]) : []),
   ];
 
   return (
@@ -246,11 +247,31 @@ function BookingsTab({ demo, business, t, lang }: Props) {
         {bookings.length === 0 ? (
           <p className="mt-3 rounded-lg border border-dashed border-[#c9d2ce] bg-white p-5 text-sm leading-relaxed text-muted">{b.empty}</p>
         ) : (
-          <div className="mt-3 overflow-x-auto rounded-lg border border-line bg-white">
+          <>
+          {/* A phone is too narrow for the table: it would hide the time of the booking. */}
+          <ul className="mt-3 space-y-2 md:hidden">
+            {bookings.map((x) => (
+              <li key={x.code} className="animate-flash rounded-lg border border-line bg-white p-4 text-sm leading-relaxed">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-mono text-[13px] font-semibold">{x.code}</span>
+                  <Badge variant="success">{b.confirmed}</Badge>
+                </div>
+                <p className="mt-2 font-semibold">
+                  {formatDate(x.date, lang, "short")}, {formatTime(x.time, lang, business.clock)}
+                </p>
+                <p>
+                  {lang === "id" ? x.serviceNameId : x.serviceNameEn}, {formatMoney(x.price, lang, business.currency)}
+                </p>
+                <p className="text-muted [overflow-wrap:anywhere]">{[x.customerName, x.address].filter(Boolean).join(", ")}</p>
+                {x.phone ? <p className="whitespace-nowrap text-muted">{x.phone}</p> : null}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 hidden overflow-x-auto rounded-lg border border-line bg-white md:block">
             <table className="w-full min-w-[680px] text-left text-sm">
               <thead>
                 <tr className="border-b border-line text-xs text-muted">
-                  {[b.code, b.customer, b.service, b.when, b.price, b.state].map((h) => (
+                  {[b.code, b.customer, b.service, b.when, ...(business.visit ? [b.where] : []), b.price, b.state].map((h) => (
                     <th key={h} scope="col" className={cn("px-4 py-2.5 font-medium", h === b.price && "text-right")}>
                       {h}
                     </th>
@@ -266,6 +287,12 @@ function BookingsTab({ demo, business, t, lang }: Props) {
                     <td className="whitespace-nowrap px-4 py-3">
                       {formatDate(x.date, lang, "short")}, {formatTime(x.time, lang, business.clock)}
                     </td>
+                    {business.visit ? (
+                      <td className="px-4 py-3">
+                        {x.address}
+                        <span className="block whitespace-nowrap text-muted">{x.phone}</span>
+                      </td>
+                    ) : null}
                     <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{formatMoney(x.price, lang, business.currency)}</td>
                     <td className="px-4 py-3">
                       <Badge variant="success">{b.confirmed}</Badge>
@@ -275,6 +302,7 @@ function BookingsTab({ demo, business, t, lang }: Props) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 
@@ -295,7 +323,7 @@ function BookingsTab({ demo, business, t, lang }: Props) {
           <table className="w-full table-fixed border-separate border-spacing-1 text-center text-xs">
             <thead>
               <tr>
-                <th className="w-10 sm:w-14" />
+                <th className={business.clock === 12 ? "w-[62px]" : "w-10 sm:w-14"} />
                 {dates.map((d) => (
                   <th key={d} scope="col" className="pb-1.5 font-semibold">
                     {formatDate(d, lang, "short")}
@@ -344,9 +372,11 @@ function TraceTab({ demo, business, t, lang }: Props) {
   const tr = t.trace;
   const providerName = (x: TurnView) => (x.provider === "gemini" ? (x.fallbackReason ? "Gemini fallback" : "Gemini") : x.provider === "groq" ? "Groq fallback" : x.mode === "llm" ? x.provider : null);
 
+  const seconds = (ms: number) => `${ms < 100 ? "< " : ""}${(Math.max(ms, 100) / 1000).toLocaleString(lang === "id" ? "id-ID" : "en-AU", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${lang === "id" ? "detik" : "s"}`;
+
   const stats: [string, string][] = [
     [tr.provider, last ? (providerName(last) ?? tr.modes[last.mode]) : tr.none],
-    [tr.latency, last ? `${last.latencyMs.toLocaleString(lang === "id" ? "id-ID" : "en-AU")} ms` : tr.none],
+    [tr.latency, last ? seconds(last.latencyMs) : tr.none],
     [tr.tokens, last?.mode === "llm" ? `${last.tokensIn} / ${last.tokensOut}` : "0 / 0"],
     [tr.rate, demo.rateLimit ? `${demo.rateLimit.remaining}/${demo.rateLimit.limit}` : tr.none],
   ];
@@ -357,18 +387,20 @@ function TraceTab({ demo, business, t, lang }: Props) {
         <h2 id="g-title" className="text-base font-semibold">
           {tr.guards}
         </h2>
-        <ul className="mt-3 flex flex-wrap gap-2 font-mono text-[13px]">
+        <ul className="mt-3 flex flex-wrap gap-2 text-[13px]">
           <li className={cn("inline-flex min-h-9 items-center gap-2 rounded-md border px-3 py-1 font-medium", locked ? "border-sky-300 bg-sky-50 text-sky-950" : "border-line bg-white")} data-testid="ai-lock">
             {locked ? <Lock className="h-4 w-4" aria-hidden /> : <LockOpen className="h-4 w-4 text-muted" aria-hidden />}
-            {tr.aiLock}: {locked ? "ON" : "OFF"}
+            {tr.aiLock}: {locked ? tr.yes : tr.no}
           </li>
           <li className="inline-flex min-h-9 items-center gap-2 rounded-md border border-line bg-white px-3 py-1 font-medium">
             <ScanEye className="h-4 w-4 text-muted" aria-hidden />
-            {tr.scope}: guest_session_id {demo.snapshot ? `${demo.snapshot.sessionLabel}…` : ""}
+            {tr.scope}
+            <code className="font-mono text-xs font-normal text-muted">guest_session_id {demo.snapshot ? `${demo.snapshot.sessionLabel}…` : ""}</code>
           </li>
           <li className="inline-flex min-h-9 items-center gap-2 rounded-md border border-line bg-white px-3 py-1 font-medium">
             <Database className="h-4 w-4 text-muted" aria-hidden />
-            {tr.antiDouble}: SQL UNIQUE
+            {tr.antiDouble}
+            <code className="font-mono text-xs font-normal text-muted">SQL UNIQUE</code>
           </li>
         </ul>
       </section>
@@ -401,8 +433,8 @@ function TraceTab({ demo, business, t, lang }: Props) {
                 </time>
                 <span className="font-semibold">{x.mode === "llm" ? `${providerName(x)} (${x.model})` : tr.modes[x.mode]}</span>
                 {x.guard !== "none" ? <Badge variant={x.guard === "injection_blocked" ? "danger" : "info"}>{tr.guardLabels[x.guard]}</Badge> : null}
-                {x.fallbackReason ? <Badge variant="warning">{tr.fallback(x.fallbackReason)}</Badge> : null}
-                <span className="ml-auto tabular-nums text-muted">{x.latencyMs} ms</span>
+                {x.fallbackReason ? <Badge variant="warning">{(x.mode === "rules" ? tr.aiDown : tr.fallback)(x.fallbackReason)}</Badge> : null}
+                <span className="ml-auto tabular-nums text-muted">{seconds(x.latencyMs)}</span>
               </div>
               {x.tools.length === 0 ? (
                 <p className="border-t border-line px-4 py-2.5 text-sm text-muted">{tr.noTools}</p>
@@ -413,8 +445,10 @@ function TraceTab({ demo, business, t, lang }: Props) {
                       <details className="group">
                         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-4 py-2 hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
                           {tool.ok ? <CircleCheck className="h-4 w-4 shrink-0 text-emerald-700" aria-label="ok" /> : <CircleX className="h-4 w-4 shrink-0 text-rose-700" aria-label="failed" />}
-                          <code className="font-mono text-[13px] font-medium [overflow-wrap:anywhere]">{tool.tool}</code>
-                          <span className="ml-auto text-xs tabular-nums text-muted">{tool.durationMs} ms</span>
+                          <span className="min-w-0 text-sm font-medium">
+                            {tool.tool in tr.tools ? tr.tools[tool.tool as ToolName] : tool.tool} <code className="font-mono text-xs font-normal text-muted [overflow-wrap:anywhere]">{tool.tool}</code>
+                          </span>
+                          <span className="ml-auto whitespace-nowrap text-xs tabular-nums text-muted">{tool.durationMs} ms</span>
                           <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
                         </summary>
                         <div className="grid gap-3 px-4 pb-3.5 pt-1 lg:grid-cols-2">

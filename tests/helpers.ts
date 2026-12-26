@@ -6,7 +6,8 @@ import { POST as replyPOST } from "@/app/api/wa/admin/reply/route";
 import { POST as resetPOST } from "@/app/api/wa/reset/route";
 import { POST as sendPOST } from "@/app/api/wa/send/route";
 import { POST as sessionPOST } from "@/app/api/wa/session/route";
-import { DEFAULT_BUSINESS, type BusinessId } from "@/features/wa-cs/businesses";
+import { BUSINESSES, DEFAULT_BUSINESS, type BusinessId } from "@/features/wa-cs/businesses";
+import * as db from "@/features/wa-cs/db-queries";
 import { BUSINESS_HEADER, sessionCookie } from "@/features/wa-cs/http";
 import type { BookingsPayload, Snapshot } from "@/features/wa-cs/schema";
 
@@ -61,3 +62,10 @@ export async function visitor(existingCookie?: string, business?: BusinessId) {
 }
 
 export const lastAi = (s: Snapshot) => s.messages.findLast((m) => m.role === "ai")!;
+
+/** A new sandbox. A plumber's customer has already said where they live and how to reach them. */
+export async function customerOf(business: BusinessId) {
+  const session = await db.createSession(business);
+  if (BUSINESSES[business].visit) await db.updateLead(session.guestSessionId, { address: "12 Paperbark Lane, Newtown", phone: "0491 570 006" });
+  return session;
+}

@@ -150,6 +150,12 @@ ALTER TABLE wa_articles ADD COLUMN IF NOT EXISTS business_id text NOT NULL DEFAU
 ALTER TABLE wa_sessions ADD COLUMN IF NOT EXISTS business_id text NOT NULL DEFAULT 'klinik';
 -- The old list named the clinic's teams only; the seed now checks each business against businesses.ts.
 ALTER TABLE wa_services DROP CONSTRAINT IF EXISTS wa_services_resource_check;
+
+-- A business that visits its customers needs to know where, and which number to ring. Null for the clinic.
+ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS lead_address text;
+ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS lead_phone text;
+ALTER TABLE wa_bookings ADD COLUMN IF NOT EXISTS customer_address text;
+ALTER TABLE wa_bookings ADD COLUMN IF NOT EXISTS customer_phone text;
 `;
 
 export async function migrateWa(): Promise<void> {

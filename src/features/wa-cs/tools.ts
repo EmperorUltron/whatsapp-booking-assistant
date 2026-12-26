@@ -8,6 +8,7 @@ import {
   BOOKING_DAYS,
   MAX_TOOL_CALLS_PER_TURN,
   toolInputs,
+  toolSchema,
   type Lang,
   type QuickReply,
   type Service,
@@ -15,6 +16,7 @@ import {
   type ToolInput,
   type ToolName,
 } from "./schema";
+import { normalisePhone, servedAddress } from "./visit";
 
 /**
  * The agent's complete list of powers. There is deliberately no tool to
@@ -62,6 +64,32 @@ async function freeTimes(ctx: ToolContext, service: Service, date: string): Prom
   return slots.filter((s) => s.available).map((s) => s.time);
 }
 
+/** Only details the customer typed count: a house number or a phone number that is not in the chat was made up. */
+async function givenByCustomer(input: { address?: string | null; phone?: string | null }, ctx: ToolContext): Promise<{ address: string | null; phone: string | null }> {
+  if (!input.address && !input.phone) return { address: null, phone: null };
+  const said = await db.customerMessages(ctx.guestSessionId);
+  const numbers = new Set(said.flatMap((m) => m.match(/\d+/g) ?? []));
+  const house = input.address?.replace(/\b2\d{3}\b\D*$/, "").match(/\d+/g) ?? [];
+  const phone = (normalisePhone(input.phone ?? "") ?? input.phone ?? "").replace(/\D/g, "").slice(-8);
+  return {
+    address: input.address && house.length > 0 && house.every((n) => numbers.has(n)) ? input.address : null,
+    phone: input.phone && phone && said.some((m) => m.replace(/\D/g, "").includes(phone)) ? input.phone : null,
+  };
+}
+
+/** From this call, or else from what the customer said earlier in the chat. Every error tells the model what to do next. */
+async function visitDetails(input: { address?: string | null; phone?: string | null }, ctx: ToolContext): Promise<Result & { address?: string | null; phone?: string | null }> {
+  const { visit } = ctx.business;
+  if (!visit) return { ok: true };
+  const [given, lead] = await Promise.all([givenByCustomer(input, ctx), db.getLead(ctx.guestSessionId)]);
+  const address = given.address ? servedAddress(given.address, visit.suburbs) : lead.address;
+  if (given.address && !address) return { ok: false, error: "address_not_in_a_covered_suburb", covered_suburbs: visit.suburbs, next: "If the suburb is missing, ask for it. If it is not on the list, call request_human_handoff." };
+  const phone = given.phone ? normalisePhone(given.phone) : lead.phone;
+  if (given.phone && !phone) return { ok: false, error: "not_an_australian_phone_number" };
+  const missing = [...(address ? [] : ["street address with suburb"]), ...(phone ? [] : ["phone number"])];
+  return missing.length ? { ok: false, error: "missing_visit_details", ask_the_customer_for: missing } : { ok: true, address, phone };
+}
+
 const handlers: Handlers = {
   async list_services_and_prices(_input, ctx) {
     return {
@@ -96,7 +124,11 @@ const handlers: Handlers = {
 
   async create_booking(input, ctx) {
     if (!bookableDate(input.date, ctx.business)) return dateRangeError(ctx.business);
+    const visit = await visitDetails(input, ctx);
+    if (!visit.ok) return visit;
     const r = await db.createBooking(ctx.guestSessionId, {
+      address: visit.address,
+      phone: visit.phone,
       serviceId: input.service_id,
       date: input.date,
       time: input.time,
@@ -104,7 +136,7 @@ const handlers: Handlers = {
     });
     if (!r.ok) {
       const service = ctx.services.find((s) => s.id === input.service_id);
-      if (!service || r.reason === "human_takeover") return { ok: false, error: r.reason };
+      if (!service || r.reason === "human_takeover" || r.reason === "missing_visit_details") return { ok: false, error: r.reason };
       const times = await freeTimes(ctx, service, input.date);
       ctx.offer = { service, date: input.date, times };
       return { ok: false, error: r.reason, available_times: times };
@@ -115,6 +147,8 @@ const handlers: Handlers = {
       name: r.customerName,
       interest: serviceName(r.service, ctx.lang),
       urgency: "high",
+      address: r.address,
+      phone: r.phone,
       preferredTime: `${formatDate(r.date, ctx.lang, "short")}, ${formatTime(r.time, ctx.lang, ctx.business.clock)}`,
       score: 100,
     });
@@ -126,6 +160,7 @@ const handlers: Handlers = {
       date: r.date,
       time: r.time,
       customer_name: r.customerName,
+      ...(ctx.business.visit ? { address: r.address, phone: r.phone } : {}),
       ...(r.repeated ? { already_booked: true } : {}),
     };
   },
@@ -133,11 +168,14 @@ const handlers: Handlers = {
   async update_lead_profile(input, ctx) {
     // Models sometimes pass the service id; the admin should see its name.
     const service = ctx.services.find((s) => s.id === input.service_interest?.toLowerCase());
+    const { visit } = ctx.business;
+    const given = visit ? await givenByCustomer(input, ctx) : null;
     const lead = await db.updateLead(ctx.guestSessionId, {
       name: input.name,
       interest: service ? (ctx.lang === "id" ? service.nameId : service.nameEn) : input.service_interest,
       urgency: input.urgency,
       preferredTime: input.preferred_time,
+      ...(visit && given ? { address: servedAddress(given.address ?? "", visit.suburbs), phone: normalisePhone(given.phone ?? "") } : {}),
       // A confirmed booking already set the score; a later guess must not lower it.
       score: ctx.booked ? 100 : input.lead_score,
     });
@@ -153,7 +191,7 @@ const handlers: Handlers = {
 const descriptions = (b: Business): Record<ToolName, string> => ({
   list_services_and_prices: `Official services with price in ${b.currency} and duration. The only valid source of prices.`,
   check_available_slots: "Free and full times for one service on one date. Call it before offering or confirming any time.",
-  create_booking: "Books one slot. Needs service, date, exact time and the customer's name, all given by the customer.",
+  create_booking: `Books one slot. Needs service, date, exact time and the customer's name${b.visit ? ", street address with suburb and phone number" : ""}, all given by the customer.`,
   update_lead_profile: "Saves what is known about the customer for the admin team.",
   request_human_handoff: PLAYBOOKS[b.id].handoffToolDescription,
 });
@@ -165,7 +203,7 @@ export async function executeTool<N extends ToolName>(name: N, rawInput: unknown
   let result: Result;
   // Counted before running, so parallel calls cannot overshoot the budget.
   if (++ctx.calls > MAX_TOOL_CALLS_PER_TURN) return { ok: false, error: "tool_budget_exhausted" };
-  const parsed = (toolInputs[name] as unknown as z.ZodType<ToolInput<N>>).safeParse(rawInput);
+  const parsed = (toolSchema(name, Boolean(ctx.business.visit)) as z.ZodType<ToolInput<N>>).safeParse(rawInput);
   if (!parsed.success) {
     result = { ok: false, error: "invalid_arguments", fields: [...new Set(parsed.error.issues.map((i) => i.path.join(".") || "input"))] };
   } else {
@@ -188,7 +226,7 @@ export function buildToolSet(ctx: ToolContext): ToolSet {
       name,
       tool({
         description: description[name],
-        inputSchema: toolInputs[name] as z.ZodType<unknown>,
+        inputSchema: toolSchema(name, Boolean(ctx.business.visit)),
         execute: (input: unknown) => executeTool(name, input, ctx),
       }),
     ]),

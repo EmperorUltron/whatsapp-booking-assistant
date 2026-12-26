@@ -42,14 +42,14 @@ describe("output guard", () => {
     ["Rp350.000", [350000]], ["Rp 1.500.000,00", [1500000]], ["IDR 350,000.", [350000]], ["350 ribu", [350000]], ["1,5 juta", [1500000]], ["Rp150rb", [150000]], ["jam 10.00, 45 menit", []],
   ])("amounts in %s", (t, want) => expect(extractAmounts(t, "IDR")).toEqual(want));
 
-  const facts = { currency: "IDR" as const, services, articles: [], bookingCodes: ["KSP-AAAAAA"] };
+  const facts = { currency: "IDR" as const, services, articles: [], bookings: [{ code: "KSP-AAAAAA", serviceId: "scaling-gigi", date: "2027-01-02", time: "10:00" }], today: "2026-12-28" };
   it("accepts honest replies", () => {
     for (const ok of [
       `Scaling Gigi ${formatMoney(350000, "id", "IDR")} kak, sekitar 45 menit.`,
       "Booking berhasil! Kode: KSP-AAAAAA",
       "Maaf kak, saya tidak bisa kasih diskon 90%.",
     ]) expect(checkReply(ok, facts), ok).toBeNull();
-    expect(checkReply("Booking kakak belum berhasil ya, jamnya penuh.", { ...facts, bookingCodes: [] })).toBeNull();
+    expect(checkReply("Booking kakak belum berhasil ya, jamnya penuh.", { ...facts, bookings: [] })).toBeNull();
   });
 });
 

@@ -23,6 +23,8 @@ export interface Business {
   /** Teams with their own calendar. Services that share one cannot be booked at the same time. */
   resources: readonly [string, ...string[]];
   slotTimes: readonly string[];
+  /** Set when staff go to the customer: a booking then needs an address in one of these suburbs and a phone number. */
+  visit?: { suburbs: readonly string[] };
 }
 
 export const BUSINESSES: Record<BusinessId, Business> = {
@@ -49,6 +51,9 @@ export const BUSINESSES: Record<BusinessId, Business> = {
     codePrefix: "PLP",
     resources: ["drains", "gas"],
     slotTimes: ["07:00", "09:00", "11:00", "13:00", "15:00"],
+    visit: {
+      suburbs: ["Annandale", "Ashfield", "Balmain", "Camperdown", "Croydon", "Dulwich Hill", "Enmore", "Haberfield", "Leichhardt", "Lewisham", "Lilyfield", "Marrickville", "Newtown", "Petersham", "Rozelle", "St Peters", "Stanmore", "Strathfield", "Summer Hill"],
+    },
   },
 };
 

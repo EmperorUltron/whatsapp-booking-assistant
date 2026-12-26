@@ -25,7 +25,7 @@ Tests need a throwaway Postgres on `localhost:5433` (or `TEST_DATABASE_URL`) and
 
 ## Adding a business
 
-1. Facts (time zone, currency, slots, teams): `src/features/wa-cs/businesses.ts`
+1. Facts (time zone, currency, slots, teams, suburbs if staff visit the customer): `src/features/wa-cs/businesses.ts`
 2. Prompt, fixed replies and safety words: `src/features/wa-cs/playbooks.ts`
 3. Catalog and articles: `seed/wa-cs/<id>/`, loaded in `seed.ts`, where the taken slots are too
-4. Interface texts: `src/features/wa-cs/ui/i18n.ts`, and a page in `src/app/`
+4. Interface texts: `src/features/wa-cs/ui/i18n.ts`, and a page in `src/app/(en)/` or `src/app/(id)/`
