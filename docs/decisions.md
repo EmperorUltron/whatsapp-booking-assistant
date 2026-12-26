@@ -26,4 +26,6 @@
 
 **2026-12-26: two root layouts.** `<html lang>` can only be set in a root layout, and `/au` and `/en` were announced as Indonesian to browsers and screen readers. The 404 page then needs `global-not-found.tsx`, which Next.js documents for this case but still marks as experimental.
 
+**2026-12-26: plain labels first, technical names second.** Business owners read the admin tabs too, so "Tool Trace & Security" became "Behind the Scenes" and each step has an everyday name. The tool name, the session id and the database result stay next to it as evidence for technical readers.
+
 **2026-12-25: the public pages show the author's name but no contact details.** The demo is linked from Upwork, whose [terms](https://www.upwork.com/legal) also count a site that leads to contact details, so the footer has no email and no link to this repository, whose README has one.
