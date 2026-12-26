@@ -34,7 +34,7 @@ const servedSuburb = (suburbs: readonly string[]) => `(${oneOf(suburbs)})${STATE
 const tidy = (text: string) =>
   text
     .replace(/\b(?:saint|st\.)\s+(?=peters\b)/gi, "St ")
-    .replace(/(?<!\bon\s)\b(\d{1,4}[a-z]?\s?\/\s?(\d{1,5})[a-z]?)\s*[-\u2013]\s*(\d{1,5})(?=[a-z]?,?\s+[a-z])/gi, (all, unit: string, from: string, to: string) => (Number(to) > Number(from) && Number(to) - Number(from) <= 40 ? `${unit}-${to}` : all));
+    .replace(/(?<!\bon\s)\b(\d{1,4}[a-z]?\s?\/\s?(\d{1,5})[a-z]?)\s*[-\u2013\u2014]\s*(\d{1,5})(?=[a-z]?,?\s+[a-z])/gi, (all, unit: string, from: string, to: string) => (Number(to) > Number(from) && Number(to) - Number(from) <= 40 ? `${unit}-${to}` : all));
 /** House number and street with nothing after the street: in "12 High St, Penrith, Newtown" the job is in Penrith. */
 const STREET_LINE = new RegExp(String.raw`^(?:.*[\s,/])?${HOUSE},?\s+(?:the\s+)?(?:(?!${NOT_STREET}\b)[a-z][a-z'’.-]*(?:\s+|$)){1,5}$`, "i");
 const PAST_THE_STREET = new RegExp(String.raw`\d[a-z]?,?\s+[a-z'’-]+\s+(?:[a-z'’-]+\s+)*?${STREET_TYPE}\.?\s+(?!(?:north|south|east|west)$)[a-z]`, "i");

@@ -55,6 +55,7 @@ describe("reading an address and a number", () => {
     ["Unit 3/12-14 King St, Enmore, 0491 570 006", "Unit 3/12-14 King St, Enmore", "0491 570 006"],
     ["Unit 3/12 - 14 King St Enmore, 0491 570 006", "Unit 3/12-14 King St, Enmore", "0491 570 006"],
     ["3/12 \u2013 14 King St Enmore", "3/12-14 King St, Enmore", null],
+    ["2/101 \u2014 105 Enmore Rd, Enmore", "2/101-105 Enmore Rd, Enmore", null],
     ["3/45 - 47 Enmore Rd Enmore", "3/45-47 Enmore Rd, Enmore", null],
     ["Leaking tap 28/12 - 5 King St Newtown", "5 King St, Newtown", null],
     ["12-14 King St, Enmore", "12-14 King St, Enmore", null],
@@ -394,13 +395,14 @@ describe("the reply check, with one booking already made", () => {
   it.each(["You're booked in for tomorrow!", "Your Toilet Repair is booked for tomorrow at 1:00 pm."])("the day before: %s", async (t) => expect(await check(t)).toBeNull());
   it.each(["You're booked in for the day after tomorrow at 1:00 pm.", "You're booked in for the 29th, as nothing was free for tomorrow.", "You're booked in for Tuesday, as nothing is free for tomorrow.", "We're all booked for tomorrow, sorry."])("tomorrow, but no claim about it: %s", async (t) => expect(await check(t, [toilet], false, "2026-12-27")).toBeNull());
   it.each([
-    "Thanks Dave, 11:00 am tomorrow is locked in.", "Your Blocked Drain Clearing is scheduled for tomorrow at 1:00 pm.", "Done! Booked for 11:00 am.", "Booked for 11:00 am.", "I have 11:00 am reserved for you.", "That's locked in, see you then.",
+    "Thanks Dave, 11:00 am tomorrow is locked in.", "Your Blocked Drain Clearing is scheduled for tomorrow at 1:00 pm.", "Done! Booked for 11:00 am.", "Booked for 11:00 am.", "I have 11:00 am reserved for you.", "Good news, I was able to get 11:00 am tomorrow booked in for you, Dave.", "You'll get a confirmation shortly and you're now booked in.", "Nothing else is needed from you, you're booked in for tomorrow at 11:00 am.", "That's locked in, see you then.",
     "Janji kakak sudah dijadwalkan besok.", "Scaling gigi sudah terjadwal untuk besok jam 10.",
   ])("a time that nobody holds: %s", async (t) => expect(await check(t, [])).toBe("unbacked_booking_claim"));
   it.each(["1:00 pm tomorrow is locked in.", "Your Toilet Repair is scheduled for tomorrow at 1:00 pm.", "Booked for 1:00 pm on Tuesday."])("the same words about a real booking: %s", async (t) => expect(await check(t)).toBeNull());
   it.each([
     "1:00 pm is already reserved, but 3:00 pm is free.", "Send me your address and 11:00 am is locked in.", "The $289 price is locked in, with no call-out fee.", "That time isn't held for you until it is booked.", "Nothing is reserved for you yet.", "To have 11:00 am reserved for you, I need your address.",
-    "I can get 11:00 am locked in for you once I have your address.", "Would you like 11:00 am held for you?", "11:00 am can be held for you once I have your address.", "Maaf kak, jam 10 sudah dibooking, tapi jam 14 masih kosong.", "Our plumbers are scheduled for the whole day on Monday.",
+    "I can get 11:00 am locked in for you once I have your address.", "Would you like 11:00 am held for you?", "11:00 am can be held for you once I have your address.", "Maaf kak, jam 10 sudah dibooking, tapi jam 14 masih kosong.", "Our plumbers are scheduled for the whole day on Monday.", "Maaf kak, jam yang kakak pilih sudah dibooking. Yang masih kosong: 10.00, 13.00.", "Our prices are locked in.", "$165 is locked in, so there are no surprises.",
+    "To get 11:00 am locked in for you, please send me your street address and phone number, then you're all set.", "Just need your address, then 11:00 am is locked in.", "Nothing else is booked yet.",
   ])("not a claim either: %s", async (t) => expect(await check(t, [])).toBeNull());
 
   it("the correction asks for what is still missing, and the answer to it is read", async () => {
