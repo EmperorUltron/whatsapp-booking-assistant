@@ -30,14 +30,18 @@ export function normalisePhone(input: string): string | null {
 }
 
 const servedSuburb = (suburbs: readonly string[]) => `(${oneOf(suburbs)})${STATE_AND_POSTCODE}`;
-const spellSaint = (text: string) => text.replace(/\b(?:saint|st\.)\s+(?=peters\b)/gi, "St ");
+/** "Saint Peters" as in the list, and "3/12 - 14 King St" without the spaces, so it is not read as the date 3/12. "28/12 - 5 King St" is a date. */
+const tidy = (text: string) =>
+  text
+    .replace(/\b(?:saint|st\.)\s+(?=peters\b)/gi, "St ")
+    .replace(/(?<!\bon\s)\b(\d{1,4}[a-z]?\s?\/\s?(\d{1,5})[a-z]?)\s*[-\u2013]\s*(\d{1,5})(?=[a-z]?,?\s+[a-z])/gi, (all, unit: string, from: string, to: string) => (Number(to) > Number(from) && Number(to) - Number(from) <= 40 ? `${unit}-${to}` : all));
 /** House number and street with nothing after the street: in "12 High St, Penrith, Newtown" the job is in Penrith. */
 const STREET_LINE = new RegExp(String.raw`^(?:.*[\s,/])?${HOUSE},?\s+(?:the\s+)?(?:(?!${NOT_STREET}\b)[a-z][a-z'’.-]*(?:\s+|$)){1,5}$`, "i");
 const PAST_THE_STREET = new RegExp(String.raw`\d[a-z]?,?\s+[a-z'’-]+\s+(?:[a-z'’-]+\s+)*?${STREET_TYPE}\.?\s+(?!(?:north|south|east|west)$)[a-z]`, "i");
 
 /** The address in a tidy form when it is a numbered street in a suburb the business covers, or null. */
 export function servedAddress(input: string, suburbs: readonly string[]): string | null {
-  const text = spellSaint(input).trim().replace(/\s+/g, " ").replace(/[\s.,]+$/, "");
+  const text = tidy(input).trim().replace(/\s+/g, " ").replace(/[\s.,]+$/, "");
   const m = text.match(new RegExp(`^(.+?)[\\s,]+(?<!\\b(?:north|south|east|west)\\s+)${servedSuburb(suburbs)}$`, "i"));
   const street = m?.[1]!.replace(/[\s,.]+$/, "");
   if (!m || !street || !STREET_LINE.test(street) || PAST_THE_STREET.test(street)) return null;
@@ -75,7 +79,7 @@ const STREET_ENDS = /^\s*(?:$|[.,!?;\n]\s*(?:$|and\b|my\b|please\b|thanks\b|ph))
 export function readVisitDetails(message: string, business: Business, answersAddress = false): VisitDetails {
   if (!business.visit) return { address: null, phone: null, streetOnly: false, street: null, rest: message, request: message };
   const { suburbs } = business.visit;
-  let rest = spellSaint(message);
+  let rest = tidy(message);
   // The last number and the last address win: "not 12 Smith St, it's 14 Smith St".
   const phone = normalisePhone([...rest.matchAll(new RegExp(PHONE, "g"))].at(-1)?.[0] ?? "");
   if (phone) rest = rest.replace(new RegExp(PHONE_LEAD + PHONE.source, "gi"), " ");
@@ -125,7 +129,7 @@ export function readVisitAnswer(text: string, lastReply: string | null, earlier:
     }
   }
   if (d.address || !askedForAddress) return d;
-  const said = spellSaint(d.rest).replace(ANSWER_END, "").replace(ANSWER_LEAD, "");
+  const said = tidy(d.rest).replace(ANSWER_END, "").replace(ANSWER_LEAD, "");
   const suburb = bareSuburb(d.rest);
   const previous = earlier.at(-1) ?? "";
   const street = suburb ? readVisitDetails(previous, business).street : d.street;

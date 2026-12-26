@@ -96,7 +96,7 @@ export async function handleCustomerMessage(guestSessionId: string, text: string
     const problem = checkReply(reply, { currency: business.currency, services, articles, bookings, bookedNow: ctx.booked, today });
     if (problem) {
       console.warn(`[wa-agent] reply replaced: ${problem}`);
-      reply = safeReply(problem, services, lang, business, bookings);
+      reply = safeReply(problem, services, lang, business, bookings, (await db.getLead(guestSessionId)) ?? {});
       guard = "output_corrected";
     }
   } catch (err) {

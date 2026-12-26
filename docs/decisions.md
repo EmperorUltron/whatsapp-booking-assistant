@@ -22,7 +22,7 @@
 
 **2026-12-26: "are you a bot?" always gets a plain yes.** Code adds the sentence when the model does not say it, and replaces a reply that denies it.
 
-**2026-12-26: a booking claim must match a booking.** One existing booking used to switch the check off. Now the service, day, date and time in the claim are compared, and the correction lists what is really booked, so a false alarm stays harmless.
+**2026-12-26: a booking claim must match a booking.** One existing booking used to switch the check off. Now the service, day, date and time in the claim are compared, and the correction lists what is really booked, so a false alarm stays harmless. "11:00 am is locked in" counts as a claim too: live Gemini said it before anything was booked.
 
 **2026-12-26: two root layouts.** `<html lang>` can only be set in a root layout, and `/au` and `/en` were announced as Indonesian to browsers and screen readers. The 404 page then needs `global-not-found.tsx`, which Next.js documents for this case but still marks as experimental.
 

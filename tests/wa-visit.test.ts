@@ -53,6 +53,10 @@ describe("reading an address and a number", () => {
     ["G03/12 King Street, Newtown", "G03/12 King Street, Newtown", null],
     ["3/12-14 King St, Enmore", "3/12-14 King St, Enmore", null],
     ["Unit 3/12-14 King St, Enmore, 0491 570 006", "Unit 3/12-14 King St, Enmore", "0491 570 006"],
+    ["Unit 3/12 - 14 King St Enmore, 0491 570 006", "Unit 3/12-14 King St, Enmore", "0491 570 006"],
+    ["3/12 \u2013 14 King St Enmore", "3/12-14 King St, Enmore", null],
+    ["3/45 - 47 Enmore Rd Enmore", "3/45-47 Enmore Rd, Enmore", null],
+    ["Leaking tap 28/12 - 5 King St Newtown", "5 King St, Newtown", null],
     ["12-14 King St, Enmore", "12-14 King St, Enmore", null],
     ["Leaking tap 28/12 - 12 King St Newtown", "12 King St, Newtown", null],
     ["11 The Esplanade Balmain", "11 The Esplanade, Balmain", null],
@@ -198,8 +202,9 @@ describe("no plumber is booked without an address and a number", () => {
 
   it("a flat in a building with a number range goes to that building", async () => {
     const id = await newCustomer();
-    for (const m of ["Leaking tap tomorrow", "1pm", "Dave Smith", "3/12-14 King St, Enmore, 0491 570 006"]) await handleCustomerMessage(id, m, "en");
+    for (const m of ["Leaking tap tomorrow", "1pm", "Dave Smith", "3/12 - 14 King St Enmore, 0491 570 006"]) await handleCustomerMessage(id, m, "en");
     expect((await db.getBookings(id)).bookings).toMatchObject([{ address: "3/12-14 King St, Enmore" }]);
+    expect(await book(await newCustomer(), { address: "5 smith place in newtown", phone: "0491 570 006" })).toMatchObject({ ok: true, address: "5 smith place, Newtown" });
     expect(await book(await newCustomer(), { address: "3/12-14 King St, Enmore", phone: "0491 570 006" })).toMatchObject({ ok: true, address: "3/12-14 King St, Enmore" });
   });
 
@@ -388,6 +393,26 @@ describe("the reply check, with one booking already made", () => {
   it.each(["You're booked in for tomorrow!", "Your Toilet Repair is booked for tomorrow at 1:00 pm.", "I've booked you in for today at 1:00 pm.", "You're all booked in, see you tomorrow at 1:00 pm.", "You're booked in for 1:00 pm tomorrow."])("the right time on the wrong day: %s", async (t) => expect(await check(t, [toilet], false, "2026-12-27")).toBe("unbacked_booking_claim"));
   it.each(["You're booked in for tomorrow!", "Your Toilet Repair is booked for tomorrow at 1:00 pm."])("the day before: %s", async (t) => expect(await check(t)).toBeNull());
   it.each(["You're booked in for the day after tomorrow at 1:00 pm.", "You're booked in for the 29th, as nothing was free for tomorrow.", "You're booked in for Tuesday, as nothing is free for tomorrow.", "We're all booked for tomorrow, sorry."])("tomorrow, but no claim about it: %s", async (t) => expect(await check(t, [toilet], false, "2026-12-27")).toBeNull());
+  it.each([
+    "Thanks Dave, 11:00 am tomorrow is locked in.", "Your Blocked Drain Clearing is scheduled for tomorrow at 1:00 pm.", "Done! Booked for 11:00 am.", "Booked for 11:00 am.", "I have 11:00 am reserved for you.", "That's locked in, see you then.",
+    "Janji kakak sudah dijadwalkan besok.", "Scaling gigi sudah terjadwal untuk besok jam 10.",
+  ])("a time that nobody holds: %s", async (t) => expect(await check(t, [])).toBe("unbacked_booking_claim"));
+  it.each(["1:00 pm tomorrow is locked in.", "Your Toilet Repair is scheduled for tomorrow at 1:00 pm.", "Booked for 1:00 pm on Tuesday."])("the same words about a real booking: %s", async (t) => expect(await check(t)).toBeNull());
+  it.each([
+    "1:00 pm is already reserved, but 3:00 pm is free.", "Send me your address and 11:00 am is locked in.", "The $289 price is locked in, with no call-out fee.", "That time isn't held for you until it is booked.", "Nothing is reserved for you yet.", "To have 11:00 am reserved for you, I need your address.",
+    "I can get 11:00 am locked in for you once I have your address.", "Would you like 11:00 am held for you?", "11:00 am can be held for you once I have your address.", "Maaf kak, jam 10 sudah dibooking, tapi jam 14 masih kosong.", "Our plumbers are scheduled for the whole day on Monday.",
+  ])("not a claim either: %s", async (t) => expect(await check(t, [])).toBeNull());
+
+  it("the correction asks for what is still missing, and the answer to it is read", async () => {
+    const id = await newCustomer();
+    await handleCustomerMessage(id, "My name is Dave Smith, can you do a leaking tap tomorrow?", "en");
+    const turn = await handleCustomerMessage(id, "11am please", "en", { llm: says("Thanks Dave, 11:00 am tomorrow is locked in. Could you please share your street address with suburb and your phone number?") });
+    expect(turn.guard).toBe("output_corrected");
+    expect(lastAi(await snap(id)).body).toBe("Sorry, nothing is booked in our system yet. To book, please send me the service, date and time, your street address with the suburb and your phone number. I'll check the time right away.");
+    await handleCustomerMessage(id, "5 smith place in newtown, 9550 1234", "en", { llm: says("Thanks!") });
+    expect(await db.getLead(id)).toMatchObject({ address: "5 smith place, Newtown", phone: "(02) 9550 1234" });
+  });
+
   it.each(["All booked in for you, Sam!", "Tell the plumber about the tap when he arrives, and you're booked in.", "Your address is noted and you're booked in for tomorrow at 1:00 pm.", "Your address is 12 Smith St, Newtown and you're all set for tomorrow at 1:00 pm.", "Your address and number are saved and you're booked in.", "Your address looks good and you're booked in for tomorrow at 1:00 pm.", "Your Toilet Repair is booked for 1:00 pm.", "Your booking is confirmed and you can pay after the job."])("nothing booked at all: %s", async (t) => expect(await check(t, [])).toBe("unbacked_booking_claim"));
   it.each([
     "Your Toilet Repair is booked for Tuesday 29 December at 1:00 pm.", "Yes, your booking is confirmed.", "You're booked in for 1:00 pm, code PLP-AAAAAA.", "Your appointment is confirmed for Tuesday, between 1:00 pm and 3:00 pm.",

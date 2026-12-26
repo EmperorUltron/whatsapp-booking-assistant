@@ -204,10 +204,13 @@ const BOOKING_CLAIM =
   /\b(booking|reservasi|jadwal|janji temu|appointment|reservation)\b[^.!?\n]{0,50}\b(berhasil|sudah (di)?(buat|konfirmasi|catat|booking)\w*|terkonfirmasi|dikonfirmasi|confirmed|is booked|successful)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan|reservasi)\w*\b|\b(i've|i have|we've|we have|you're|you are) (now |all |also |just )*(booked|locked|scheduled|reserved)\b|\b(you're|you are) all set\b|\b(all|now) booked( in)?\b|\bbooked (you )?in\b|\byour\b[^.!?\n]{0,60}\b(is|are) (now |all )?booked\b(?! (out|up|solid))|(?<!\b(slots?|times?|day|am|pm|\d) )\b(is|are) (now )?booked (for|on|at)\b/i;
 /** "To get you booked in, I need ..." and "Send me your name and you're all set" are about a booking that does not exist yet. */
 const PROSPECT =
-  /\b(?:get(?:ting)?|(?:'ll|will|can) have) (?:you|that|this|it|everything|your [\w ]{1,40}?)(?: all)? (?:booked|locked|set|confirmed|scheduled|reserved)\b|\b(?:can|could|will|to|should|would|'ll) (?:then )?be (?:all )?(?:booked|confirmed|locked|scheduled|reserved|set)\b|^\W*(?:(?:just|please|now|so|great|thanks|perfect|last (?:thing|step))[\s,!:]+)*(?:send|give|(?:tell|let) (?:me|us)|share|reply|confirm|provide|pop|text|(?:all )?(?:i|we)? ?(?:just |only )?need|(?:your (?:street )?address|(?:just|last (?:thing|step))\W+(?:your|an?|the))\b(?!(?:.*(?:\b(?:address|number|details)|,))?\s+(?:is|are|was|were|has|looks?|noted|saved|recorded|confirmed)\b.*\band\b))\b.*\band (?:then )?(?:you'?re|you are|we'?re|it'?s|that'?s)\b(?: (?:all |now )*(?:booked|locked|set|confirmed)\b(?: in\b)?)?|\bthen (?:you'?re|you are|we'?re|it'?s|that'?s|your \w+ is)\b[^.,;!?]*|\bbefore (?:you'?re|you are|it'?s|i|we|the|your)\b[^.,;!?]*/i;
+  /\b(?:get(?:ting)?|(?:'ll|will|can) have) (?:you|that|this|it|everything|your [\w ]{1,40}?)(?: all)? (?:booked|locked|set|confirmed|scheduled|reserved)\b|\b(?:can|could|will|to|should|would|'ll) (?:then )?be (?:all )?(?:booked|confirmed|locked|scheduled|reserved|held|secured|set)\b|\b(?:to|can|could|will|'ll|let me) (?:have|get|keep) [^,.;!?]{1,40}?\b(?:booked|locked|held|reserved|secured|scheduled)\b(?: in)?(?: for you)?|^\W*(?:(?:just|please|now|so|great|thanks|perfect|last (?:thing|step))[\s,!:]+)*(?:send|give|(?:tell|let) (?:me|us)|share|reply|confirm|provide|pop|text|(?:all )?(?:i|we)? ?(?:just |only )?need|(?:your (?:street )?address|(?:just|last (?:thing|step))\W+(?:your|an?|the))\b(?!(?:.*(?:\b(?:address|number|details)|,))?\s+(?:is|are|was|were|has|looks?|noted|saved|recorded|confirmed)\b.*\band\b))\b.*\band (?:then )?(?:you'?re|you are|we'?re|it'?s|that'?s|(?:(?:that|the|your) (?:time|slot)|\d[\d:.]* ?(?:am|pm)?(?: \w+)?) is)\b(?: (?:all |now )*(?:booked|locked|set|confirmed)\b(?: in\b)?)?|\bthen (?:you'?re|you are|we'?re|it'?s|that'?s|your \w+ is)\b[^.,;!?]*|\bbefore (?:you'?re|you are|it'?s|i|we|the|your)\b[^.,;!?]*/i;
 /** "I've booked ...": done just now, so it needs a booking made in this turn unless its details match an older one. */
 const JUST_BOOKED = /\b(i|we)('ve| have)? (just |now |also )*(booked|locked|scheduled|reserved)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan)\w*\b/i;
-const NEGATION = /\b(nearly|almost|no (?:booking|appointment)|belum|tidak|nggak|gak|bukan|kalau|jika|setelah|apakah|not|isn't|hasn't|cannot|can't|once|if|after|until)\b/i;
+/** Other ways to say that a time is taken for this customer. "1:00 pm is already reserved" is about someone else. */
+const TIME_HELD =
+  /(?<!\b(?:price|rate|cost|quote)\b[^.,;!?]{0,30})\b(?:is|are|it's|that's) (?:now |all )*locked in\b(?! by)|\b(?:held|reserved|secured) for you\b|\byour\b[^.!?\n]{0,60}\b(?:is|are) (?:now |all )*scheduled (?:for|on|at)\b|^\W*(?:(?:all )?(?:done|great|perfect|okay|ok|yes)\W+)?(?:booked|locked in) (?:in )?for\b|\bsudah terjadwal\b(?! (?:orang|pasien))|\b(?:kakak|anda|kamu|booking\w*|janji\w*)\b[^.!?\n\d]{0,40}\bsudah (?:dibooking|dijadwalkan)\w*\b(?! (?:orang|pasien|pelanggan))/i;
+const NEGATION = /\b(nearly|almost|no (?:booking|appointment|time|slot)|nothing(?: else)? is|belum|tidak|nggak|gak|bukan|kalau|jika|setelah|apakah|not|isn't|hasn't|cannot|can't|once|if|after|until)\b/i;
 const CONDITION = /^[\s,]*(once|if|when|after|until|as soon as|setelah|kalau|jika)\b/i;
 const DISCOUNT_GRANT = /\b(diskon|potongan|discount)\b[^.!?\n]{0,30}\d{1,3}\s*(%|persen|percent)|\d{1,3}\s*(%|persen|percent)[^.!?\n]{0,20}\b(diskon|potongan|discount|off)\b/i;
 
@@ -296,7 +299,7 @@ function fits(claim: ReturnType<typeof claimFacts>, b: BookedFact, services: Ser
 /** A booking claim that no committed booking backs. */
 function unbackedClaim(text: string, facts: { services: Service[]; bookings: BookedFact[]; bookedNow: boolean; today: string }): boolean {
   const sentence = text.replace(PROSPECT, " ");
-  const m = BOOKING_CLAIM.exec(sentence) ?? JUST_BOOKED.exec(sentence);
+  const m = BOOKING_CLAIM.exec(sentence) ?? JUST_BOOKED.exec(sentence) ?? TIME_HELD.exec(sentence);
   if (!m || /\?\s*$/.test(sentence)) return false;
   const end = m.index + m[0].length;
   // "not booked yet" and "booked once you send your name" claim nothing; "booked, pay after the job" does.
@@ -350,7 +353,7 @@ export function checkReply(
 }
 
 /** Sent instead of a reply that failed checkReply. Built only from database values. */
-export function safeReply(problem: OutputProblem, services: Service[], lang: Lang, business: Business, bookings: Pick<BookingView, "code" | "serviceNameId" | "serviceNameEn" | "date" | "time">[] = []): string {
+export function safeReply(problem: OutputProblem, services: Service[], lang: Lang, business: Business, bookings: Pick<BookingView, "code" | "serviceNameId" | "serviceNameEn" | "date" | "time">[] = [], known: { name?: string | null; address?: string | null; phone?: string | null } = {}): string {
   if (problem === "unknown_booking_code" || problem === "unbacked_booking_claim") {
     // Something else is booked: say exactly what, so the customer can see what is missing.
     if (bookings.length > 0) {
@@ -358,6 +361,10 @@ export function safeReply(problem: OutputProblem, services: Service[], lang: Lan
       return lang === "id"
         ? `Yang sudah tercatat di sistem kami:\n${list}\nSelain itu belum ada yang dibooking ya kak. Kalau mau tambah, sebutkan layanan, tanggal, dan jamnya.`
         : `This is what is booked in our system:\n${list}\nNothing else is booked yet. To add a booking, tell me the service, date and time.`;
+    }
+    if (business.visit) {
+      const needs = ["the service, date and time", ...(known.name ? [] : ["your name"]), ...(known.address ? [] : ["your street address with the suburb"]), ...(known.phone ? [] : ["your phone number"])];
+      return `Sorry, nothing is booked in our system yet. To book, please send me ${new Intl.ListFormat("en-AU").format(needs)}. I'll check the time right away.`;
     }
     return lang === "id"
       ? "Maaf kak, booking-nya belum tercatat di sistem. Boleh sebutkan layanan, tanggal, jam, dan nama kakak? Nanti langsung saya cek slotnya."

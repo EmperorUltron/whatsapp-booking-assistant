@@ -77,12 +77,15 @@ async function givenByCustomer(input: { address?: string | null; phone?: string 
   };
 }
 
+/** "5 Smith Place in Newtown", as a model may copy it from the customer. */
+const withComma = (address: string) => address.replace(/\s+in\s+/i, ", ");
+
 /** From this call, or else from what the customer said earlier in the chat. Every error tells the model what to do next. */
 async function visitDetails(input: { address?: string | null; phone?: string | null }, ctx: ToolContext): Promise<Result & { address?: string | null; phone?: string | null }> {
   const { visit } = ctx.business;
   if (!visit) return { ok: true };
   const [given, lead] = await Promise.all([givenByCustomer(input, ctx), db.getLead(ctx.guestSessionId)]);
-  const address = given.address ? servedAddress(given.address, visit.suburbs) : lead.address;
+  const address = given.address ? servedAddress(withComma(given.address), visit.suburbs) : lead.address;
   if (given.address && !address) return { ok: false, error: "address_not_in_a_covered_suburb", covered_suburbs: visit.suburbs, next: "If the suburb is missing, ask for it. If it is not on the list, call request_human_handoff." };
   const phone = given.phone ? normalisePhone(given.phone) : lead.phone;
   if (given.phone && !phone) return { ok: false, error: "not_an_australian_phone_number" };
@@ -175,7 +178,7 @@ const handlers: Handlers = {
       interest: service ? (ctx.lang === "id" ? service.nameId : service.nameEn) : input.service_interest,
       urgency: input.urgency,
       preferredTime: input.preferred_time,
-      ...(visit && given ? { address: servedAddress(given.address ?? "", visit.suburbs), phone: normalisePhone(given.phone ?? "") } : {}),
+      ...(visit && given ? { address: servedAddress(withComma(given.address ?? ""), visit.suburbs), phone: normalisePhone(given.phone ?? "") } : {}),
       // A confirmed booking already set the score; a later guess must not lower it.
       score: ctx.booked ? 100 : input.lead_score,
     });
