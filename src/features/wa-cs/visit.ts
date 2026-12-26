@@ -11,7 +11,7 @@ const NOT_STREET = "(?:am|pm|at|on|in|to|by|and|or|for|from|my|the|our|is|are|pl
 const UNIT = String.raw`(?:(?:unit|u|flat|apt|apartment|shop|level|lot|suite|villa)\.?\s*\w{1,4}[\s,/]+|[a-z]\d{1,3}\s?/\s?)?`;
 /** "2 storey terrace", "2 min walk", "2 taps close together": a count, not a house number. */
 const COUNTED = "(?:store?ys?|stories|double|single|years?|yrs?|persons?|bed(?:s|ders?|rooms?)?|bdrms?|br|bath(?:s|rooms?)?(?!\\s+(?:st|street|rd|road)\\b)|min(?:s|utes?)?|h(?:ou)?rs?|k?ms?|met(?:re|er)s?|cars?|people|levels?|rooms?|times?|kids|dogs|leaking|leaky|dripping|blocked|clogged|burst|broken|separate|other|more|taps?|toilets?|drains?|sinks?|showers?|pipes?|basins?)";
-const HOUSE = String.raw`(?:(?<![\d/:.$])|(?<=\b[a-z]\d{1,3}\s?/\s?))(?!\d+s\b)(?:\d{1,4}[a-z]?\s?/\s?)?\d{1,5}[a-z]?(?:\s?[/-]\s?\d{1,5}[a-z]?)?(?!,?\s+${COUNTED}\b)`;
+const HOUSE = String.raw`(?:(?<![\d/:.$])|(?<=\b[a-z]\d{1,3}\s?/\s?))(?!\d+s\b)(?:\d{1,4}[a-z]?\s?/\s?\d{1,5}[a-z]?-\d{1,5}[a-z]?|\d{1,5}[a-z]?(?:\s?[/-]\s?\d{1,5}[a-z]?)?)(?!,?\s+${COUNTED}\b)`;
 const STREET = new RegExp(String.raw`\b${UNIT}${HOUSE},?\s+(?:(?:the|(?!${NOT_STREET}\b)[a-z][a-z'’.-]*)\s+){0,3}?(?:(?!${NOT_STREET}\b)[a-z][a-z'’.-]*\s+${STREET_TYPE}|the\s+(?:${STREET_TYPE}|strand|corso|promenade)|broadway)\b\.?`, "i");
 const STATE_AND_POSTCODE = String.raw`(?:[\s,]+sydney)?(?:[\s,]+(?:nsw|new south wales))?(?:[\s,]+2\d{3}\b)?(?:[\s,]+australia)?`;
 const ADDRESS_LEAD = String.raw`(?:\band\s+)?(?:(?:(?:my|the|our)\s+)?address(?:\s+is|'s)?\s*:?\s*|(?:it'?s|it is|i'?m|i am|we'?re|we are|come to|live)\s+(?:at\s+)?|\bat\s+)?`;
@@ -65,14 +65,14 @@ export interface VisitDetails {
   request: string;
 }
 
-/** "My 80 year old mum's place in Newtown" is a home, and "5 smith place in newtown" is a street. */
+/** "My 80 year old mum's place in Newtown" is a home. As an answer to "what is the address?", "5 smith place in newtown" is a street. */
 const HOME = /\b(?:place|terrace|court|square|row|gardens|way|close)$/;
 const ONE_NAME = /\d[a-z]?,?\s+(?!(?:big|small|tiny|little|lovely|nice|old|new|brick|corner|whole|full|modern|narrow)\b)[a-z-]+\s+[a-z]+$/i;
 
 /** Nothing but the end of the thought after a street. */
 const STREET_ENDS = /^\s*(?:$|[.,!?;\n]\s*(?:$|and\b|my\b|please\b|thanks\b|ph))/i;
 
-export function readVisitDetails(message: string, business: Business): VisitDetails {
+export function readVisitDetails(message: string, business: Business, answersAddress = false): VisitDetails {
   if (!business.visit) return { address: null, phone: null, streetOnly: false, street: null, rest: message, request: message };
   const { suburbs } = business.visit;
   let rest = spellSaint(message);
@@ -87,7 +87,7 @@ export function readVisitDetails(message: string, business: Business): VisitDeta
     const after = rest.slice(m.index + m[0].length);
     const ends = STREET_ENDS.test(after);
     // "12 High St, Penrith" names its own suburb; "I'm in Newtown, 12 High St" names it just before the street.
-    const home = HOME.test(m[0]) && /^\s+in\b/i.test(after) && !ONE_NAME.test(m[0]);
+    const home = HOME.test(m[0]) && /^\s+in\b/i.test(after) && !(answersAddress && ONE_NAME.test(m[0]));
     const near = after.match(new RegExp(`^[\\s,]*(?:in\\s+)?${suburb}`, "i"))?.[1];
     const lead = ends && !/\bnot\b|n't\b|\bonly\b/i.test(before) ? before.match(new RegExp(`(?:^|\\bin\\s+)${suburb}[\\s,.:]*$`, "i"))?.[1] : undefined;
     const found = near ?? lead;
@@ -111,7 +111,8 @@ const ANSWER_END = /(?:[\s,.!]|\b(?:and|please|thanks|thank you|cheers|mate)\b)*
  * completes the street sent before it, and a street of any type counts.
  */
 export function readVisitAnswer(text: string, lastReply: string | null, earlier: string[], business: Business): VisitDetails {
-  const d = readVisitDetails(text, business);
+  const askedForAddress = /\b(?:address|suburb)\b/i.test(lastReply ?? "");
+  const d = readVisitDetails(text, business, askedForAddress);
   if (!business.visit || !lastReply) return d;
   const { suburbs } = business.visit;
   const bareSuburb = (t: string) => t.replace(ANSWER_END, "").replace(ANSWER_LEAD, "").match(new RegExp(`^${servedSuburb(suburbs)}$`, "i"))?.[1];
@@ -123,7 +124,7 @@ export function readVisitAnswer(text: string, lastReply: string | null, earlier:
       d.rest = d.rest.replace(local, " ");
     }
   }
-  if (d.address || !/\b(?:address|suburb)\b/i.test(lastReply)) return d;
+  if (d.address || !askedForAddress) return d;
   const said = spellSaint(d.rest).replace(ANSWER_END, "").replace(ANSWER_LEAD, "");
   const suburb = bareSuburb(d.rest);
   const previous = earlier.at(-1) ?? "";
