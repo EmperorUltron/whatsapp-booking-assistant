@@ -198,7 +198,7 @@ describe("dollar amounts from the model are checked like rupiah", () => {
   ])("%s", (t, want) => expect(extractAmounts(t, "AUD")).toEqual(want));
 
   it("accepts listed prices and refuses invented prices, bookings and discounts", async () => {
-    const facts = { currency: "AUD" as const, services: await db.listServices("plumber-au"), articles: await db.listArticles("plumber-au"), bookings: [] };
+    const facts = { currency: "AUD" as const, services: await db.listServices("plumber-au"), articles: await db.listArticles("plumber-au"), bookings: [], today: "2026-12-28" };
     expect(checkReply("Blocked Drain Clearing is $289 including GST, about 60 minutes.", facts)).toBeNull();
     expect(checkReply("I can do the drain for $250.", facts)).toBe("unknown_price");
     expect(checkReply("You're all booked in for Friday!", facts)).toBe("unbacked_booking_claim");

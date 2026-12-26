@@ -42,7 +42,7 @@ describe("output guard", () => {
     ["Rp350.000", [350000]], ["Rp 1.500.000,00", [1500000]], ["IDR 350,000.", [350000]], ["350 ribu", [350000]], ["1,5 juta", [1500000]], ["Rp150rb", [150000]], ["jam 10.00, 45 menit", []],
   ])("amounts in %s", (t, want) => expect(extractAmounts(t, "IDR")).toEqual(want));
 
-  const facts = { currency: "IDR" as const, services, articles: [], bookings: [{ code: "KSP-AAAAAA", serviceId: "scaling-gigi", date: "2027-01-02", time: "10:00" }] };
+  const facts = { currency: "IDR" as const, services, articles: [], bookings: [{ code: "KSP-AAAAAA", serviceId: "scaling-gigi", date: "2027-01-02", time: "10:00" }], today: "2026-12-28" };
   it("accepts honest replies", () => {
     for (const ok of [
       `Scaling Gigi ${formatMoney(350000, "id", "IDR")} kak, sekitar 45 menit.`,

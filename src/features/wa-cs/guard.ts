@@ -91,10 +91,14 @@ export function withDisclosure(reply: string, disclosure: string): string {
 /** About the visit itself: "call me when you're on the way" does not ask for a call now. */
 const CALL_ON_ARRIVAL = /\b(?:call|ring|phone|text) me (?:when|before|if|once|as soon as) (?:you|they|he|she|the plumber|someone)(?:'re| are|'s| is)?\b/gi;
 
+/** "Can you call me on 0491 570 006?" wants a call, and "you can call me on ..." only gives a number. */
+const ASKS_FOR_A_CALL = /\b(?:can|could|would|will) (?:you|someone|somebody|one of you)(?: please| just)? (?:call|ring|phone) me\b/i;
+
 /** The message without the number to ring, when that number answers a question or comes with a visit. "Call me on 0491 570 006" alone asks for a call. */
 export function withoutContact(text: string, visit: { address: string | null; phone: string | null; request: string }, lastReply: string | null): string {
   const belongs = visit.phone && (visit.address || /\b(phone|number)\b/i.test(lastReply ?? "") || /\bbook\b.*\b(?:tomorrow|\w+day|\d ?[ap]m)\b.*\b(?:call|ring|text|phone|number|mobile|on)\b/i.test(text));
-  return belongs ? visit.request : text;
+  const wantsCall = !visit.address && ASKS_FOR_A_CALL.test(straightQuotes(text).replace(CALL_ON_ARRIVAL, " "));
+  return belongs && !wantsCall ? visit.request : text;
 }
 
 /** Cases that must reach a person even if the model forgets to call the handoff tool. */
@@ -200,7 +204,7 @@ const BOOKING_CLAIM =
   /\b(booking|reservasi|jadwal|janji temu|appointment|reservation)\b[^.!?\n]{0,50}\b(berhasil|sudah (di)?(buat|konfirmasi|catat|booking)\w*|terkonfirmasi|dikonfirmasi|confirmed|is booked|successful)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan|reservasi)\w*\b|\b(i've|i have|we've|we have|you're|you are) (now |all |also |just )*(booked|locked|scheduled|reserved)\b|\b(you're|you are) all set\b|\b(all|now) booked( in)?\b|\bbooked (you )?in\b|\byour\b[^.!?\n]{0,60}\b(is|are) (now |all )?booked\b(?! (out|up|solid))|(?<!\b(slots?|times?|day|am|pm|\d) )\b(is|are) (now )?booked (for|on|at)\b/i;
 /** "To get you booked in, I need ..." and "Send me your name and you're all set" are about a booking that does not exist yet. */
 const PROSPECT =
-  /\b(?:get(?:ting)?|(?:'ll|will|can) have) (?:you|that|this|it|everything|your [\w ]{1,40}?)(?: all)? (?:booked|locked|set|confirmed|scheduled|reserved)\b|\b(?:can|could|will|to|should|would|'ll) (?:then )?be (?:all )?(?:booked|confirmed|locked|scheduled|reserved|set)\b|^\W*(?:(?:just|please|now|so|great|thanks|perfect|last (?:thing|step))[\s,!:]+)*(?:send|give|tell|share|let|reply|confirm|provide|pop|text|(?:all )?(?:i|we)? ?(?:just |only )?need|your (?:street )?address|(?:just|last (?:thing|step))\W+(?:your|an?|the))\b.*\band (?:then )?(?:you'?re|you are|we'?re|it'?s|that'?s)\b(?: (?:all |now )*(?:booked|locked|set|confirmed)\b(?: in\b)?)?|\bthen (?:you'?re|you are|we'?re|it'?s|that'?s|your \w+ is)\b[^.,;!?]*|\bbefore (?:you'?re|you are|it'?s|i|we|the|your)\b[^.,;!?]*/i;
+  /\b(?:get(?:ting)?|(?:'ll|will|can) have) (?:you|that|this|it|everything|your [\w ]{1,40}?)(?: all)? (?:booked|locked|set|confirmed|scheduled|reserved)\b|\b(?:can|could|will|to|should|would|'ll) (?:then )?be (?:all )?(?:booked|confirmed|locked|scheduled|reserved|set)\b|^\W*(?:(?:just|please|now|so|great|thanks|perfect|last (?:thing|step))[\s,!:]+)*(?:send|give|(?:tell|let) (?:me|us)|share|reply|confirm|provide|pop|text|(?:all )?(?:i|we)? ?(?:just |only )?need|your (?:street )?address|(?:just|last (?:thing|step))\W+(?:your|an?|the))\b.*\band (?:then )?(?:you'?re|you are|we'?re|it'?s|that'?s)\b(?: (?:all |now )*(?:booked|locked|set|confirmed)\b(?: in\b)?)?|\bthen (?:you'?re|you are|we'?re|it'?s|that'?s|your \w+ is)\b[^.,;!?]*|\bbefore (?:you'?re|you are|it'?s|i|we|the|your)\b[^.,;!?]*/i;
 /** "I've booked ...": done just now, so it needs a booking made in this turn unless its details match an older one. */
 const JUST_BOOKED = /\b(i|we)('ve| have)? (just |now |also )*(booked|locked|scheduled|reserved)\b|\b(sudah|berhasil) (saya |aku )?(booking|bookingkan|jadwalkan)\w*\b/i;
 const NEGATION = /\b(nearly|almost|no (?:booking|appointment)|belum|tidak|nggak|gak|bukan|kalau|jika|setelah|apakah|not|isn't|hasn't|cannot|can't|once|if|after|until)\b/i;
@@ -248,9 +252,18 @@ const MONTHS = ["jan(?:uary|uari)?", "feb(?:ruary|ruari)?", "mar(?:ch|et)?", "ap
 const calendarDates = (text: string) =>
   MONTHS.flatMap((month, i) => [...text.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${month}|\\b${month} (\\d{1,2})\\b(?![:.]\\d)`, "gi"))].map((m) => `${String(i + 1).padStart(2, "0")}-${(m[1] ?? m[2])!.padStart(2, "0")}`));
 
+/** "Booked for tomorrow", as MM-DD. "We're all booked for tomorrow" is about a full day. */
+function relativeDates(text: string, today: string): string[] {
+  if (/\b(?:we're|we are|fully)\b[^.,;]*\bbooked\b/i.test(text)) return [];
+  const next = /\b(?:for|untuk|booked(?: in)?) (?:tomorrow|besok)\b|(?<!after )\btomorrow at \d|\bbesok (?:jam|pukul) \d/i.test(text);
+  return next ? [addDays(today, 1).slice(5)] : /\b(?:for|untuk) (?:today|hari ini)\b/i.test(text) ? [today.slice(5)] : [];
+}
+
 /** What a claim says about the booking. Opening hours in the same sentence are not part of it. */
-function claimFacts(claim: string, services: Service[]) {
+function claimFacts(claim: string, services: Service[], today: string) {
   const said = claim.replace(/\b(?:open|hours|buka)\b(?:[^.;,!?\n]|\.\d)*/gi, " ");
+  const days = DAYS.flatMap((d, i) => (d.test(said) ? [i] : []));
+  const dates = calendarDates(said);
   const subject = said.match(/^\W*(?:(?:and|also|yes|great|done)\W+)*your (.*?)\b(?:is|are)\b|\b(?:booked|scheduled|reserved) (?:in )?(?:your|the|an?) ([^,.;]*)/i);
   return {
     said,
@@ -260,8 +273,9 @@ function claimFacts(claim: string, services: Service[]) {
     times: clockTimes(said),
     // "Please come at 9:50" and "arrives within two hours" are about the visit, not the booked time.
     slack: /\b(?:arriv\w*|come|datang|tiba)\b/i.test(said),
-    days: DAYS.flatMap((d, i) => (d.test(said) ? [i] : [])),
-    dates: calendarDates(said),
+    days,
+    // A weekday or a date in the same sentence says it better: "booked for Friday, as nothing is free for tomorrow".
+    dates: days.length + dates.length > 0 ? dates : relativeDates(said, today),
   };
 }
 
@@ -280,14 +294,14 @@ function fits(claim: ReturnType<typeof claimFacts>, b: BookedFact, services: Ser
 }
 
 /** A booking claim that no committed booking backs. */
-function unbackedClaim(text: string, facts: { services: Service[]; bookings: BookedFact[]; bookedNow: boolean }): boolean {
+function unbackedClaim(text: string, facts: { services: Service[]; bookings: BookedFact[]; bookedNow: boolean; today: string }): boolean {
   const sentence = text.replace(PROSPECT, " ");
   const m = BOOKING_CLAIM.exec(sentence) ?? JUST_BOOKED.exec(sentence);
   if (!m || /\?\s*$/.test(sentence)) return false;
   const end = m.index + m[0].length;
   // "not booked yet" and "booked once you send your name" claim nothing; "booked, pay after the job" does.
   if (NEGATION.test(sentence.slice(0, end)) || CONDITION.test(sentence.slice(end))) return false;
-  const claim = claimFacts(sentence, facts.services);
+  const claim = claimFacts(sentence, facts.services, facts.today);
   const backed = facts.bookings.filter((b) => fits(claim, b, facts.services));
   if (backed.length === 0) return true;
   const detailed = [claim.services, claim.times, claim.days, claim.dates].some((d) => d.length > 0) || /\balready\b/i.test(sentence) || backed.some((b) => sentence.includes(b.code));
@@ -317,7 +331,7 @@ function wrongPrice(text: string, facts: { currency: Business["currency"]; servi
 /** Checks a model reply against committed data. Null means the reply may be sent. */
 export function checkReply(
   text: string,
-  facts: { currency: Business["currency"]; services: Service[]; articles: Article[]; bookings: BookedFact[]; bookedNow?: boolean },
+  facts: { currency: Business["currency"]; services: Service[]; articles: Article[]; bookings: BookedFact[]; bookedNow?: boolean; today: string },
 ): OutputProblem | null {
   if (/untrusted_/i.test(text) || Object.keys(toolInputs).some((n) => text.includes(n))) return "internal_leak";
 
@@ -330,7 +344,7 @@ export function checkReply(
 
   for (const s of sentences(straightQuotes(text))) {
     if (!NEGATION.test(s) && DISCOUNT_GRANT.test(s)) return "discount_promise";
-    if (unbackedClaim(s, { services: facts.services, bookings: facts.bookings, bookedNow: facts.bookedNow ?? false })) return "unbacked_booking_claim";
+    if (unbackedClaim(s, { services: facts.services, bookings: facts.bookings, bookedNow: facts.bookedNow ?? false, today: facts.today })) return "unbacked_booking_claim";
   }
   return null;
 }

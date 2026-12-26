@@ -10,7 +10,7 @@ import { asksIfBot, checkReply, handoffNeed, withDisclosure } from "@/features/w
 import type { Snapshot } from "@/features/wa-cs/schema";
 import { seedWa } from "@/features/wa-cs/seed";
 import { buildToolSet, createToolContext, executeTool } from "@/features/wa-cs/tools";
-import { normalisePhone, onlyFiller, readVisitAnswer, readVisitDetails, servedAddress } from "@/features/wa-cs/visit";
+import { normalisePhone, onlyFiller, readVisitAnswer, readVisitDetails, sameAddress, servedAddress } from "@/features/wa-cs/visit";
 import { customerOf, lastAi } from "./helpers";
 
 const plumber = BUSINESSES["plumber-au"];
@@ -48,6 +48,9 @@ describe("reading an address and a number", () => {
     ["it's 3/12 smith st marrickville, call me on 0491570006 thanks", "3/12 smith st, Marrickville", "0491 570 006"],
     ["I'm in Newtown, 12 Smith St. Ph 0491 570 006", "12 Smith St, Newtown", "0491 570 006"],
     ["unit 4 27 King Street, Newtown NSW 2042", "unit 4 27 King Street, Newtown", null],
+    ["12 Bath Street, Newtown", "12 Bath Street, Newtown", null],
+    ["12 The Strand, Croydon", "12 The Strand, Croydon", null],
+    ["G03/12 King Street, Newtown", "G03/12 King Street, Newtown", null],
     ["11 The Esplanade Balmain", "11 The Esplanade, Balmain", null],
     ["0491 570 006", null, "0491 570 006"],
     ["12 High St Penrith 0491 570 006", null, "0491 570 006"],
@@ -90,12 +93,20 @@ describe("reading an address and a number", () => {
     ["12 Smith St, Newtown. It's 2 hr street parking. 0491 570 006", [], "12 Smith St, Newtown", "0491 570 006"],
     ["12 Smith Place in Newtown", [], "12 Smith Place, Newtown", null],
     ["(020) 7946 0958", [], null, null],
+    ["SG 9123 4567", [], null, null],
     ["+62 (21) 7946 0958", [], null, null],
     ["Leaking tap on 28 December at 11am please", [], null, null],
   ])("as an answer: %s after %j", (text, earlier, address, phone) => expect(readVisitAnswer(text, asked, earlier, plumber)).toMatchObject({ address, phone }));
 
-  it.each(["Book 2 taps in Newtown tomorrow at 7", "Leaking tap on 28 December at 11am please", "tomorrow at 7 my place is Paperbark Lane", "It is $165 for 1 tap, right?", "Can you come at 7 to Newtown?", "Leaking tap in my 2 bedroom terrace in Newtown", "so it's $165 the whole job?", "I have 2 taps close together", "My 80 year old mum's place in Newtown has a leaking tap", "Leaking tap in our 100 year old terrace in Newtown, can someone come tomorrow?", "2 bdrm terrace in Newtown", "4 person terrace in Newtown", "our 1900s brick terrace in Newtown", "3 lovely little terrace in Newtown"])("no address in: %s", (t) =>
+  it.each(["Book 2 taps in Newtown tomorrow at 7", "Leaking tap on 28 December at 11am please", "tomorrow at 7 my place is Paperbark Lane", "It is $165 for 1 tap, right?", "Can you come at 7 to Newtown?", "Leaking tap in my 2 bedroom terrace in Newtown", "so it's $165 the whole job?", "I have 2 taps close together", "My 80 year old mum's place in Newtown has a leaking tap", "Leaking tap in our 100 year old terrace in Newtown, can someone come tomorrow?", "2 bdrm terrace in Newtown", "4 person terrace in Newtown", "our 1900s brick terrace in Newtown", "3 lovely little terrace in Newtown", "Leaking tap in my 2 bath terrace in Newtown"])("no address in: %s", (t) =>
     expect(readVisitDetails(t, plumber)).toMatchObject({ address: null, phone: null, streetOnly: false, rest: t }));
+
+  it.each(["there's no street parking", "I'll send my street address later", "what street number do you need?"])("not an answer: %s", (t) => expect(readVisitAnswer(t, asked, [], plumber)).toMatchObject({ address: null, streetOnly: false }));
+
+  it("one place in two spellings", () => {
+    for (const [a, b] of [["12 High Street, Newtown", "12 high st Newtown"], ["Unit 3, 12 Smith Rd, Enmore", "3/12 Smith Road, Enmore"], ["5 St Georges Road, St Peters", "5 St. Georges Rd, St Peters"]] as const) expect(sameAddress(a, b), a).toBe(true);
+    for (const [a, b] of [["12 High St, Newtown", "14 High St, Newtown"], ["12 High St, Newtown", "12 High Rd, Newtown"], ["3/12 High St, Newtown", "12 High St, Newtown"], ["12 High St, Newtown", "12 High St, Enmore"]] as const) expect(sameAddress(a, b), b).toBe(false);
+  });
 
   it("the clinic reads neither, and its tools have no field for them", async () => {
     const text = "12 Paperbark Lane, Newtown, 0491 570 006";
@@ -246,6 +257,19 @@ describe("no plumber is booked without an address and a number", () => {
     }
   });
 
+  it("the same address in another spelling is not a correction", async () => {
+    const id = await newCustomer();
+    for (const m of ["Leaking tap tomorrow", "1pm", "Dave Smith", "12 Smith St Newtown, 0491 570 006", "no worries, the address is 12 Smith Street, Newtown"]) await handleCustomerMessage(id, m, "en");
+    expect((await db.getBookings(id)).bookings).toHaveLength(1);
+    expect((await snap(id)).conversation.status).toBe("ai_active");
+  });
+
+  it.each([["Can you call me on 0491 570 006?", "handoff_requested"], ["you can call me on 0491 570 006", "ai_active"], ["Can you call me on 0491 570 006 when you're on the way? 12 Smith St Newtown", "ai_active"]])("as the answer to the number question: %s", async (text, status) => {
+    const id = await newCustomer();
+    for (const m of ["Leaking tap tomorrow", "1pm", "Dave Smith", text]) await handleCustomerMessage(id, m, "en");
+    expect((await snap(id)).conversation.status).toBe(status);
+  });
+
   it.each(["Can someone call me on 0491 570 006 to book a tap tomorrow?", "Please call me on 0491 570 006 tomorrow to book a time", "Can someone call me on 0491 570 006 about a booking?", "Please call me on 0491 570 006 about my booking", "call me on 0491 570 006", "Please call me", "can someone call me back today"])("but this is: %s", async (text) => {
     const id = await newCustomer();
     await handleCustomerMessage(id, text, "en");
@@ -341,14 +365,17 @@ describe("it says that it is an AI", () => {
 describe("the reply check, with one booking already made", () => {
   // 29 December 2026 is a Tuesday.
   const toilet = { code: "PLP-AAAAAA", serviceId: "plp-toilet-repair", date: "2026-12-29", time: "13:00" };
-  const check = async (text: string, bookings = [toilet], bookedNow = false) =>
-    checkReply(text, { currency: "AUD", services: await db.listServices("plumber-au"), articles: await db.listArticles("plumber-au"), bookings, bookedNow });
+  const check = async (text: string, bookings = [toilet], bookedNow = false, today = "2026-12-28") =>
+    checkReply(text, { currency: "AUD", services: await db.listServices("plumber-au"), articles: await db.listArticles("plumber-au"), bookings, bookedNow, today });
 
   it.each([
     "Your Blocked Drain Clearing is booked for Tuesday at 1:00 pm.", "I've booked your Leaking Tap Repair.", "Your appointment is confirmed for Wednesday at 9:00 am.", "You're booked in for 9:00 am.", "I've also booked that for you!", "Your booking is confirmed for Friday, pay after the job.",
     "Your Toilet Repair is booked for 30 December at 1:00 pm.", "You're booked in for 31 December.", "Your blocked drain is booked for Tuesday.", "I've also scheduled the drain for 3:00 pm.", "Just booked it for Friday and you're all set!", "You're booked in, 3-5 pm on Tuesday.",
   ])("a second booking that does not exist: %s", async (t) => expect(await check(t)).toBe("unbacked_booking_claim"));
-  it.each(["All booked in for you, Sam!", "Your Toilet Repair is booked for 1:00 pm.", "Your booking is confirmed and you can pay after the job."])("nothing booked at all: %s", async (t) => expect(await check(t, [])).toBe("unbacked_booking_claim"));
+  it.each(["You're booked in for tomorrow!", "Your Toilet Repair is booked for tomorrow at 1:00 pm.", "I've booked you in for today at 1:00 pm.", "You're all booked in, see you tomorrow at 1:00 pm."])("the right time on the wrong day: %s", async (t) => expect(await check(t, [toilet], false, "2026-12-27")).toBe("unbacked_booking_claim"));
+  it.each(["You're booked in for tomorrow!", "Your Toilet Repair is booked for tomorrow at 1:00 pm."])("the day before: %s", async (t) => expect(await check(t)).toBeNull());
+  it.each(["You're booked in for the day after tomorrow at 1:00 pm.", "You're booked in for Tuesday, as nothing is free for tomorrow.", "We're all booked for tomorrow, sorry."])("tomorrow, but no claim about it: %s", async (t) => expect(await check(t, [toilet], false, "2026-12-27")).toBeNull());
+  it.each(["All booked in for you, Sam!", "Tell the plumber about the tap when he arrives, and you're booked in.", "Your Toilet Repair is booked for 1:00 pm.", "Your booking is confirmed and you can pay after the job."])("nothing booked at all: %s", async (t) => expect(await check(t, [])).toBe("unbacked_booking_claim"));
   it.each([
     "Your Toilet Repair is booked for Tuesday 29 December at 1:00 pm.", "Yes, your booking is confirmed.", "You're booked in for 1:00 pm, code PLP-AAAAAA.", "Your appointment is confirmed for Tuesday, between 1:00 pm and 3:00 pm.",
     "1:00 pm is booked, but 3:00 pm is free.", "That day is fully booked.", "It isn't booked yet.", "Your drain clearing is booked once you send me your address.", "Would you like it booked for 9:00 am?",
@@ -361,10 +388,10 @@ describe("the reply check, with one booking already made", () => {
     "Just need your street address and mobile number and you're booked in!", "All I need is your address and phone number and you're all set.", "I just need your address and phone number before you're booked in.",
     "Almost there! I just need your address and phone number, then you're all set.", "What's your street address and phone number? Then you're all set.", "Thanks Sam! Just your street address and phone number and you're all set.", "Last thing: your street address and phone number, and you're booked in.",
     "Your street address and phone number, please, and you're all set.", "Last step: send me your street address and you're booked in.",
-    "You're nearly booked in! I just need your address and phone number.", "You're almost booked in, Sam. What's your street address and phone number?", "I need an address and phone number before your booking is confirmed.",
+    "You're nearly booked in! I just need your address and phone number.", "Tell me your address and phone number and you're booked in.", "Let us know your address and you're all set.", "You're almost booked in, Sam. What's your street address and phone number?", "I need an address and phone number before your booking is confirmed.",
   ])("a promise is not a claim: %s", async (t) => expect(await check(t, [])).toBeNull());
   it("the clinic's \"come 10 minutes early\" is not another time", async () => {
-    const facts = { currency: "IDR" as const, services: await db.listServices("klinik"), articles: await db.listArticles("klinik"), bookings: [{ ...toilet, code: "KSP-AAAAAA", serviceId: "scaling-gigi", time: "10:00" }], bookedNow: true };
+    const facts = { currency: "IDR" as const, services: await db.listServices("klinik"), articles: await db.listArticles("klinik"), bookings: [{ ...toilet, code: "KSP-AAAAAA", serviceId: "scaling-gigi", time: "10:00" }], bookedNow: true, today: "2026-12-28" };
     expect(checkReply("Booking berhasil, mohon datang jam 09.50 ya kak.", facts)).toBeNull();
     expect(checkReply("Scaling Gigi Rp350.000 sedangkan tambal Rp300.000 kak.", facts)).toBeNull();
     expect(checkReply("Dental Scaling is Rp350.000 while a filling is Rp300.000.", facts)).toBeNull();

@@ -8,11 +8,11 @@ import type { Business } from "./businesses";
 const STREET_TYPE = "(?:st|street|rd|road|ave?|avenue|dr|drive|ln|lane|pl|place|cres|crescent|pde|parade|hwy|highway|ct|court|cl|close|tce|terrace|way|esplanade|broadway|grove|gr|circuit|cct|boulevarde?|blvd|walk|mews|square|sq|gardens|quay|row)";
 /** Words that show that a number before them is a time, a date or a count and not a house number. */
 const NOT_STREET = "(?:am|pm|at|on|in|to|by|and|or|for|from|my|the|our|is|are|please|under|near|before|after|with|o'?clock|(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today|days?|hours?|minutes?|not|no|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?!\\s+(?:st|street|rd|road|ave|avenue|lane)\\b))";
-const UNIT = String.raw`(?:(?:unit|u|flat|apt|apartment|shop|level|lot|suite|villa)\.?\s*\w{1,4}[\s,/]+)?`;
+const UNIT = String.raw`(?:(?:unit|u|flat|apt|apartment|shop|level|lot|suite|villa)\.?\s*\w{1,4}[\s,/]+|[a-z]\d{1,3}\s?/\s?)?`;
 /** "2 storey terrace", "2 min walk", "2 taps close together": a count, not a house number. */
-const COUNTED = "(?:store?ys?|stories|double|single|years?|yrs?|persons?|bed(?:s|ders?|rooms?)?|bdrms?|br|bath(?:s|rooms?)?|min(?:s|utes?)?|h(?:ou)?rs?|k?ms?|met(?:re|er)s?|cars?|people|levels?|rooms?|times?|kids|dogs|leaking|leaky|dripping|blocked|clogged|burst|broken|separate|other|more|taps?|toilets?|drains?|sinks?|showers?|pipes?|basins?)";
-const HOUSE = String.raw`(?<![\d/:.$])(?!\d+s\b)\d{1,5}[a-z]?(?:\s?[/-]\s?\d{1,5}[a-z]?)?(?!,?\s+${COUNTED}\b)`;
-const STREET = new RegExp(String.raw`\b${UNIT}${HOUSE},?\s+(?:(?:the|(?!${NOT_STREET}\b)[a-z][a-z'’.-]*)\s+){0,3}?(?:(?!${NOT_STREET}\b)[a-z][a-z'’.-]*\s+${STREET_TYPE}|the\s+${STREET_TYPE}|broadway)\b\.?`, "i");
+const COUNTED = "(?:store?ys?|stories|double|single|years?|yrs?|persons?|bed(?:s|ders?|rooms?)?|bdrms?|br|bath(?:s|rooms?)?(?!\\s+(?:st|street|rd|road)\\b)|min(?:s|utes?)?|h(?:ou)?rs?|k?ms?|met(?:re|er)s?|cars?|people|levels?|rooms?|times?|kids|dogs|leaking|leaky|dripping|blocked|clogged|burst|broken|separate|other|more|taps?|toilets?|drains?|sinks?|showers?|pipes?|basins?)";
+const HOUSE = String.raw`(?:(?<![\d/:.$])|(?<=\b[a-z]\d{1,3}\s?/\s?))(?!\d+s\b)\d{1,5}[a-z]?(?:\s?[/-]\s?\d{1,5}[a-z]?)?(?!,?\s+${COUNTED}\b)`;
+const STREET = new RegExp(String.raw`\b${UNIT}${HOUSE},?\s+(?:(?:the|(?!${NOT_STREET}\b)[a-z][a-z'’.-]*)\s+){0,3}?(?:(?!${NOT_STREET}\b)[a-z][a-z'’.-]*\s+${STREET_TYPE}|the\s+(?:${STREET_TYPE}|strand|corso|promenade)|broadway)\b\.?`, "i");
 const STATE_AND_POSTCODE = String.raw`(?:[\s,]+sydney)?(?:[\s,]+(?:nsw|new south wales))?(?:[\s,]+2\d{3}\b)?(?:[\s,]+australia)?`;
 const ADDRESS_LEAD = String.raw`(?:\band\s+)?(?:(?:(?:my|the|our)\s+)?address(?:\s+is|'s)?\s*:?\s*|(?:it'?s|it is|i'?m|i am|we'?re|we are|come to|live)\s+(?:at\s+)?|\bat\s+)?`;
 
@@ -43,6 +43,11 @@ export function servedAddress(input: string, suburbs: readonly string[]): string
   if (!m || !street || !STREET_LINE.test(street) || PAST_THE_STREET.test(street)) return null;
   return `${street}, ${suburbs.find((s) => s.toLowerCase() === m[2]!.toLowerCase())}`;
 }
+
+const SHORT: Record<string, string> = { street: "st", road: "rd", avenue: "ave", av: "ave", lane: "ln", drive: "dr", place: "pl", crescent: "cres", parade: "pde", highway: "hwy", court: "ct", close: "cl", terrace: "tce", grove: "gr", circuit: "cct", boulevard: "blvd", boulevarde: "blvd", square: "sq", unit: "u", flat: "u", apartment: "u", apt: "u" };
+const spelled = (address: string) => address.toLowerCase().replace(/[^a-z\d/]+/g, " ").replace(/[a-z]+/g, (w) => SHORT[w] ?? w).replace(/\bu ?(\w+)[ /]+(?=\d)/, "$1/").trim();
+/** "12 High Street" and "12 High St" are the same place. */
+export const sameAddress = (a: string, b: string) => spelled(a) === spelled(b);
 
 export interface VisitDetails {
   address: string | null;
@@ -106,7 +111,7 @@ export function readVisitAnswer(text: string, lastReply: string | null, earlier:
   const bareSuburb = (t: string) => t.replace(ANSWER_END, "").replace(ANSWER_LEAD, "").match(new RegExp(`^${servedSuburb(suburbs)}$`, "i"))?.[1];
   if (!d.phone && /\b(?:phone|number)\b/i.test(lastReply)) {
     // How people in Sydney write a landline. The confirmation repeats it with the area code.
-    const local = d.rest.match(/(?<!\d\)?[\s-]?|[$/+])[2-9]\d{3}[\s-]?\d{4}(?![\s-]?\d|\/)/)?.[0];
+    const local = d.rest.match(/(?<!\d\)?[\s-]?|[$/+]|\b(?:sg|singapore|nz|hk)\s?)[2-9]\d{3}[\s-]?\d{4}(?![\s-]?\d|\/)/i)?.[0];
     if (local) {
       d.phone = normalisePhone(`02${local}`);
       d.rest = d.rest.replace(local, " ");
@@ -124,7 +129,7 @@ export function readVisitAnswer(text: string, lastReply: string | null, earlier:
   return suburb || looksLikeStreet(said) || STREET_NAME.test(said) || new RegExp(`^[^?]{0,50}\\b${servedSuburb(suburbs)}$`, "i").test(said) ? { ...d, streetOnly: true, rest: "" } : d;
 }
 
-const STREET_NAME = /^(?:[a-z'’.-]+\s+){1,3}(?:street|st|road|rd|avenue|ave|lane|ln|parade|pde|crescent|cres|terrace|tce|grove)\b/i;
+const STREET_NAME = /^(?:[a-z'’.-]+\s+){1,3}(?:street|st|road|rd|avenue|ave|lane|ln|parade|pde|crescent|cres|terrace|tce|grove)\b(?!\s+(?:parking|address|number|name|access|lights?|level)\b)/i;
 const looksLikeStreet = (said: string) => new RegExp(String.raw`^${UNIT}${HOUSE},?\s+(?!${NOT_STREET}\b)[a-z'’.-]+\s*(?:,|\s[a-z'’.-]+,)`, "i").test(said);
 
 const FILLER = /^(?:[\s,.!:;&-]|(?:yes|yep|yeah|sure|ok(?:ay)?|no worries|sorry|oops|hi|hey|here you go|it'?s|it is|i'?m|we'?re|my|the|is|and|at|on|in|address|phone|mobile|number|name|please|thanks|thank you|cheers|mate)\b)*$/i;
